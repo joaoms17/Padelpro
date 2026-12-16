@@ -84,7 +84,7 @@ export function Toggle({
       </Swap>
       <span className="min-w-0 flex-1 pt-0.5">
         <span className="block text-sm">{label}</span>
-        {sub && <span className="block text-xs text-tinta/50 dark:text-creme/50 break-words">{sub}</span>}
+        {sub && <span className="block text-xs text-tinta/60 dark:text-creme/50 break-words">{sub}</span>}
       </span>
     </button>
   );
@@ -273,9 +273,9 @@ export function TransactionSheet({
           <div className="min-w-0">
             <div className="text-lg font-medium leading-snug break-words">{title}</div>
             {tx.description_raw && tx.description_raw !== title && (
-              <div className="text-xs text-tinta/50 dark:text-creme/50 break-words">{tx.description_raw}</div>
+              <div className="text-xs text-tinta/60 dark:text-creme/50 break-words">{tx.description_raw}</div>
             )}
-            <div className="mt-1 text-sm text-tinta/50 dark:text-creme/50">
+            <div className="mt-1 text-sm text-tinta/60 dark:text-creme/50">
               {formatDate(tx.booking_date)}, {ORIGIN[tx.source] ?? tx.source}
             </div>
           </div>
@@ -299,10 +299,10 @@ export function TransactionSheet({
           <label className="label" htmlFor="tx-cat">Categoria</label>
           <CategoryPicker id="tx-cat" value={categoryId} onChange={setCategoryId} />
           {suggested && !categoryChanged && (
-            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">Sugerida pela app. Guarda para confirmar.</p>
+            <p className="mt-1.5 text-xs text-amber-800 dark:text-amber-300">Sugerida pela app. Guarda para confirmar.</p>
           )}
           {credit && (
-            <p className="mt-1.5 text-xs text-tinta/50 dark:text-creme/50">Devolução de uma compra? Põe na categoria da compra.</p>
+            <p className="mt-1.5 text-xs text-tinta/60 dark:text-creme/50">Devolução de uma compra? Põe na categoria da compra.</p>
           )}
         </div>
 
@@ -318,7 +318,7 @@ export function TransactionSheet({
                   placeholder="ex.: amazon"
                   aria-label="Texto que a descrição tem de conter"
                 />
-                <p className="text-xs text-tinta/50 dark:text-creme/50" aria-live="polite">
+                <p className="text-xs text-tinta/60 dark:text-creme/50" aria-live="polite">
                   {keywordHint}
                 </p>
               </div>
@@ -354,7 +354,7 @@ export function TransactionSheet({
           <button className="btn-primary w-full min-h-12" disabled={busy || ruleBlocked} onClick={save}>
             <Swap id={busy}>{busy ? "A guardar…" : "Guardar"}</Swap>
           </button>
-          {current && <p className="text-center text-xs text-tinta/40 dark:text-creme/40">Atual: {current.name}</p>}
+          {current && <p className="text-center text-xs text-tinta/60 dark:text-creme/50">Atual: {current.name}</p>}
         </div>
       </div>
     </Sheet>

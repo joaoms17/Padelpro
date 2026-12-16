@@ -152,7 +152,7 @@ export function ApplePay() {
         </Section>
       )}
 
-      <p className="text-xs text-tinta/50 dark:text-creme/50 leading-relaxed">
+      <p className="text-xs text-tinta/60 dark:text-creme/50 leading-relaxed">
         O pagamento entra como provisório e junta-se sozinho ao movimento do banco quando este chega, sem contar a
         dobrar.
       </p>

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { EASE } from "./motion";
 import { useHousehold } from "@/data/household";
-import { countToReview } from "@/data/transactions";
+import { countToReview, REVIEW_CHANGED } from "@/data/transactions";
 
 interface Item {
   to: string;
@@ -66,9 +66,12 @@ function useToReview(): number {
     load();
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
+    // Filing or confirming movements updates the badge at once.
+    window.addEventListener(REVIEW_CHANGED, load);
     return () => {
       active = false;
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(REVIEW_CHANGED, load);
     };
   }, [householdId, pathname]);
   return n;
@@ -84,6 +87,10 @@ export function BottomNav() {
   const toReview = useToReview();
   const { pathname } = useLocation();
   const index = activeIndex(pathname);
+  // Off the four tabs (Definições…) the mark stays where it was and fades, so
+  // coming back it slides from the right place.
+  const last = useRef(Math.max(0, index));
+  if (index >= 0) last.current = index;
   return (
     <nav
       className="sticky bottom-0 z-20 border-t border-areia bg-creme/95 dark:bg-tinta/95 backdrop-blur"
@@ -95,7 +102,7 @@ export function BottomNav() {
           aria-hidden
           className="absolute -top-px left-0 h-0.5 w-1/4 transition-[transform,opacity] duration-300 motion-reduce:transition-none"
           style={{
-            transform: `translateX(${Math.max(0, index) * 100}%)`,
+            transform: `translateX(${last.current * 100}%)`,
             opacity: index < 0 ? 0 : 1,
             transitionTimingFunction: EASE,
           }}

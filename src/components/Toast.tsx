@@ -1,6 +1,7 @@
 // A short message at the bottom of the screen, with an optional action
 // ("Apagado" + "Anular"). One at a time: a new one replaces the last.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export interface ToastInput {
   message: string;
@@ -41,6 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={show}>
       {children}
+      {createPortal(
       <div
         className="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + 5.25rem)" }}
@@ -49,7 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast && (
           <div
             key={toast.n}
-            className={`${toast.action ? "pointer-events-auto" : ""} flex max-w-md w-full items-center gap-3 rounded-2xl bg-tinta text-creme dark:bg-creme dark:text-tinta pl-4 pr-1.5 py-1.5 shadow-card ${
+            className={`${toast.action && !toast.leaving ? "pointer-events-auto" : ""} flex max-w-md w-full items-center gap-3 rounded-2xl bg-tinta text-creme dark:bg-creme dark:text-tinta pl-4 pr-1.5 py-1.5 shadow-card ${
               toast.leaving ? "toast-out" : "toast-in"
             }`}
             role="status"
@@ -57,10 +59,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <span className="flex-1 min-w-0 py-1.5 text-[0.9375rem]">{toast.message}</span>
             {toast.action && (
               <button
-                className="press shrink-0 rounded-xl px-3 py-1.5 font-semibold bg-creme/15 dark:bg-tinta/10"
+                className="press shrink-0 rounded-xl min-h-11 px-4 font-semibold bg-creme/15 dark:bg-tinta/10"
+                disabled={toast.leaving}
                 onClick={() => {
-                  toast.action!.onClick();
+                  // Once only: a second tap while it leaves does nothing.
+                  if (toast.leaving) return;
                   close(toast.n);
+                  toast.action!.onClick();
                 }}
               >
                 {toast.action.label}
@@ -68,7 +73,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             )}
           </div>
         )}
-      </div>
+      </div>,
+      document.body,
+      )}
     </Ctx.Provider>
   );
 }

@@ -149,7 +149,7 @@ export function Notificacoes() {
   }
 
   const supported = pushSupported();
-  const warn = "text-sm text-amber-700 dark:text-amber-300 leading-relaxed";
+  const warn = "text-sm text-amber-800 dark:text-amber-300 leading-relaxed";
 
   return (
     <div className="space-y-7">
@@ -160,7 +160,7 @@ export function Notificacoes() {
 
       <div className="space-y-3">
         <div className="flex items-center gap-4">
-          <span className={subscribed ? "text-petroleo" : "text-tinta/40 dark:text-creme/40"}>
+          <span className={subscribed ? "text-petroleo" : "text-tinta/60 dark:text-creme/50"}>
             <Swap id={subscribed}>
               <BellIcon on={subscribed} />
             </Swap>
@@ -208,7 +208,7 @@ export function Notificacoes() {
       </div>
 
       <Section title="O que quero receber">
-        <p className="text-sm text-tinta/50 dark:text-creme/50 mb-2">
+        <p className="text-sm text-tinta/60 dark:text-creme/50 mb-2">
           Os avisos do plano (limites, contas fixas, entradas, mesadas e Duet) começam quando o plano entra em vigor e
           não se repetem no mesmo mês.
         </p>

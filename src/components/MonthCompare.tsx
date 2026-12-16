@@ -14,7 +14,7 @@ import { Chevron, Expand } from "./motion";
 /** At most this many months side by side (the table must fit a phone). */
 const MAX_MONTHS = 4;
 
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const ghost = "text-tinta/30 dark:text-creme/30";
 const LINE = "border-t border-areia/70 dark:border-white/10";
 const join = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`);
@@ -90,7 +90,7 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
     const label = (
       <span className={`flex items-start gap-0.5 break-words leading-tight ${r.kind === "sub" ? "pl-2 text-tinta/70 dark:text-creme/70" : ""}`}>
         <span className="min-w-0">{r.label}</span>
-        {canOpen && <Chevron open={isOpen} className="mt-px w-3 h-3 text-tinta/40 dark:text-creme/40" />}
+        {canOpen && <Chevron open={isOpen} className="mt-px w-3 h-3 text-tinta/60 dark:text-creme/50" />}
       </span>
     );
     return (
@@ -155,7 +155,7 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
             <col />
           </colgroup>
           <thead>
-            <tr className="text-tinta/50 dark:text-creme/50">
+            <tr className="text-tinta/60 dark:text-creme/50">
               <th className="text-left font-normal pb-1.5">€ por mês</th>
               {months.map((m) => (
                 <th key={m} className="text-right font-semibold pb-1.5 px-0.5">
@@ -171,7 +171,7 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
         <div className={`mt-2 space-y-1 text-[11px] ${faint}`}>
           <p>Sem pontuais (exceto a última linha). Toca em Contas fixas ou Dia a dia para ver as categorias.</p>
           {notEligible.size > 0 && (
-            <p className="text-amber-700 dark:text-amber-300">
+            <p className="text-amber-800 dark:text-amber-300">
               * ainda com movimentos sem categoria
               {outOfAverage.length > 0 && ", por isso fica fora da média"}.{" "}
               <Link to={`/movimentos?mes=${[...notEligible][0]}&vista=categorizar`} className="underline">

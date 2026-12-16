@@ -252,7 +252,7 @@ export function Regras() {
                 onChange={(e) => setPattern(e.target.value)}
               />
               {pattern && !isUsableKeyword(pattern) && (
-                <p className="text-xs text-tinta/50 dark:text-creme/50 mt-1">Pelo menos 3 letras, sem códigos.</p>
+                <p className="text-xs text-tinta/60 dark:text-creme/50 mt-1">Pelo menos 3 letras, sem códigos.</p>
               )}
             </div>
             <div>
@@ -295,7 +295,7 @@ export function Regras() {
           hint="Cria uma aqui ou usa «Aplicar sempre» ao categorizar um movimento."
         />
       ) : groups.length === 0 ? (
-        <p className="text-sm text-tinta/50 dark:text-creme/50 text-center py-6">
+        <p className="text-sm text-tinta/60 dark:text-creme/50 text-center py-6">
           Nenhuma regra tem esse texto ou essa categoria.
         </p>
       ) : (
@@ -310,7 +310,7 @@ export function Regras() {
                   <h2 className="flex items-baseline gap-2 text-base font-display font-semibold">
                     <span>{cat?.name ?? "Categoria removida"}</span>
                     {cat && (
-                      <span className="font-sans font-normal text-sm text-tinta/40 dark:text-creme/40">
+                      <span className="font-sans font-normal text-sm text-tinta/60 dark:text-creme/50">
                         {groupLabels[cat.grp]}
                       </span>
                     )}
@@ -328,7 +328,7 @@ export function Regras() {
                           >
                             <span className="min-w-0 truncate">
                               {!isKeywordRule(r) && (
-                                <span className="text-tinta/50 dark:text-creme/50">
+                                <span className="text-tinta/60 dark:text-creme/50">
                                   {FIELD_LABEL[r.field]} {MATCH_LABEL[r.match_type]}{" "}
                                 </span>
                               )}
@@ -495,7 +495,7 @@ function EditRule({
               >
                 Apagar regra
               </button>
-              <p className="text-xs text-tinta/50 dark:text-creme/50">
+              <p className="text-xs text-tinta/60 dark:text-creme/50">
                 Os movimentos já categorizados ficam como estão. Podes anular logo a seguir.
               </p>
             </>
@@ -511,7 +511,7 @@ function EditRule({
               </button>
               <Expand open={confirmDelete}>
                 <div className="space-y-2 pt-1">
-                  <p className="text-xs text-tinta/50 dark:text-creme/50">
+                  <p className="text-xs text-tinta/60 dark:text-creme/50">
                     A categoria desta regra já foi removida, por isso apagar não se pode anular. Os movimentos já
                     categorizados ficam como estão.
                   </p>

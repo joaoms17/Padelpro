@@ -11,10 +11,10 @@ import { VOCES_MARK, balanceChange, type BalancePoint, type OwedStatus, type Voc
 import { formatEuros } from "@/lib/format";
 
 const muted = "text-tinta/60 dark:text-creme/60";
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
-const AMBER = "text-amber-700 dark:text-amber-300";
+const AMBER = "text-amber-800 dark:text-amber-300";
 
 /**
  * A thin bar against a limit. It stays grey while all is well and only takes

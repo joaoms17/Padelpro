@@ -8,7 +8,7 @@ import { Eur, Skeleton } from "./kit";
 import { Swap, usePulse } from "./motion";
 import { useToast } from "./Toast";
 
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const small = "press shrink-0 inline-flex items-center min-h-10 text-xs font-medium disabled:opacity-50";
 
 /**

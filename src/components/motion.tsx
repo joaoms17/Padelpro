@@ -71,6 +71,9 @@ export function Expand({
 }) {
   const [shown, setShown] = useState(appear ? false : open);
   const [built, setBuilt] = useState(open);
+  // Clip only while it moves or is closed, so a pulse or a focus ring inside
+  // an open one is not cut off.
+  const [settled, setSettled] = useState(shown);
   useEffect(() => {
     if (open) setBuilt(true);
     if (!appear || !open) {
@@ -80,6 +83,9 @@ export function Expand({
     const f = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(f);
   }, [open, appear]);
+  useEffect(() => {
+    setSettled(shown && reducedMotion());
+  }, [shown]);
   const closedProps = shown ? {} : ({ inert: "" } as Record<string, string>);
   return (
     <div
@@ -87,9 +93,12 @@ export function Expand({
       className={`grid transition-[grid-template-rows,opacity] duration-300 motion-reduce:transition-none ${className}`}
       style={{ gridTemplateRows: shown ? "1fr" : "0fr", opacity: shown ? 1 : 0, transitionTimingFunction: EASE }}
       aria-hidden={!shown}
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && e.propertyName === "grid-template-rows" && shown) setSettled(true);
+      }}
       {...closedProps}
     >
-      <div className="min-h-0 overflow-hidden">{built || open ? children : null}</div>
+      <div className={`min-h-0 ${shown && settled ? "" : "overflow-hidden"}`}>{built || open ? children : null}</div>
     </div>
   );
 }
@@ -98,7 +107,18 @@ export function Expand({
  * Crossfades one thing into the next (an icon, a word, a number's label) with
  * a short blur, instead of swapping it at once. `id` says when it changed.
  */
-export function Swap({ id, children, className = "" }: { id: string | number | boolean; children: ReactNode; className?: string }) {
+export function Swap({
+  id,
+  children,
+  className = "",
+  align = "center",
+}: {
+  id: string | number | boolean;
+  children: ReactNode;
+  className?: string;
+  /** Where both states line up: the middle (buttons, icons) or the start (text in a row). */
+  align?: "center" | "start";
+}) {
   const last = useRef<{ id: unknown; node: ReactNode }>({ id, node: children });
   const [prev, setPrev] = useState<{ id: unknown; node: ReactNode } | null>(null);
   useLayoutEffect(() => {
@@ -110,10 +130,11 @@ export function Swap({ id, children, className = "" }: { id: string | number | b
   useLayoutEffect(() => {
     last.current = { id, node: children };
   });
+  const gone = { inert: "" } as Record<string, string>;
   return (
-    <span className={`inline-grid ${className}`}>
+    <span className={`inline-grid items-center ${align === "center" ? "justify-items-center" : "justify-items-start"} ${className}`}>
       {prev && (
-        <span key={`out-${String(prev.id)}`} className="swap-out [grid-area:1/1]" aria-hidden>
+        <span key={`out-${String(prev.id)}`} className="swap-out pointer-events-none [grid-area:1/1]" aria-hidden {...gone}>
           {prev.node}
         </span>
       )}
@@ -171,52 +192,62 @@ export function CloseIcon({ className = "w-5 h-5" }: { className?: string }) {
 export function useFlip<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null);
   const places = useRef(new Map<string, { x: number; y: number }>());
-  const watched = useRef<HTMLElement | null>(null);
+  const order = useRef("");
+  const read = (list: HTMLElement) => {
+    const next = new Map<string, { x: number; y: number }>();
+    for (const el of Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-flip]"))) {
+      next.set(el.dataset.flip!, { x: el.offsetLeft, y: el.offsetTop });
+    }
+    places.current = next;
+  };
   // A row that opens, closes or leaves in place (Expand) moves the others by
   // itself, without a render. When that is over, read the places again so the
   // next reorder starts from where the rows really are.
   useEffect(() => {
     const list = ref.current;
-    if (!list || watched.current === list) return;
-    watched.current = list;
+    if (!list) return;
     const reread = (e: Event) => {
-      if (e.target === list || (e.target as HTMLElement).dataset?.flip != null) return;
-      const next = new Map<string, { x: number; y: number }>();
-      for (const el of Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-flip]"))) {
-        next.set(el.dataset.flip!, { x: el.offsetLeft, y: el.offsetTop });
-      }
-      places.current = next;
+      if (e.target !== list) read(list);
     };
     list.addEventListener("transitionend", reread);
-    return () => {
-      list.removeEventListener("transitionend", reread);
-      watched.current = null;
-    };
+    return () => list.removeEventListener("transitionend", reread);
   });
   useLayoutEffect(() => {
     const list = ref.current;
     if (!list) return;
+    // Places are measured from the list itself, so something opening above
+    // it doesn't make every row glide.
+    if (getComputedStyle(list).position === "static") list.style.position = "relative";
     const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-flip]"));
+    const keys = items.map((el) => el.dataset.flip!).join("\u0000");
+    // Only a change of order (a row added, removed or moved) glides; anything
+    // else just records the new places.
+    const reordered = keys !== order.current;
+    order.current = keys;
+    if (!reordered || reducedMotion()) {
+      read(list);
+      return;
+    }
     const next = new Map<string, { x: number; y: number }>();
-    const reduce = reducedMotion();
     for (const el of items) {
       const key = el.dataset.flip!;
       const was = places.current.get(key);
       // Where it is on screen now: its last place plus any glide still running.
       let seen = was;
       if (was && el.getAnimations().length) {
-        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform === "none" ? undefined : getComputedStyle(el).transform);
+        const t = getComputedStyle(el).transform;
+        const m = new DOMMatrixReadOnly(t === "none" ? undefined : t);
         seen = { x: was.x + m.m41, y: was.y + m.m42 };
       }
       el.getAnimations().forEach((a) => a.cancel());
       const now = { x: el.offsetLeft, y: el.offsetTop };
       next.set(key, now);
-      if (!seen || reduce) continue;
+      if (!seen) continue;
       const dx = seen.x - now.x;
       const dy = seen.y - now.y;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
-        duration: 320,
+        duration: 300,
         easing: EASE,
       });
     }
@@ -237,7 +268,7 @@ export function usePulse(): [string, () => void] {
   }, []);
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => setOn(false), 520);
+    const t = setTimeout(() => setOn(false), 360);
     return () => clearTimeout(t);
   }, [on]);
   return [on ? "pulse-once" : "", fire];

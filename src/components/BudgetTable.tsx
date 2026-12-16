@@ -94,7 +94,7 @@ export function EuroInput({
   return (
     <div className="relative">
       {input}
-      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-tinta/50 dark:text-creme/50">€</span>
+      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-tinta/60 dark:text-creme/50">€</span>
     </div>
   );
 }
@@ -128,7 +128,7 @@ export function BudgetTable({
   const row = (r: BudgetRow) => {
     const isCovered = covered.includes(r.id);
     return (
-      <tr key={r.id} className={`border-t border-areia/50 dark:border-white/5 ${isCovered ? "text-tinta/40 dark:text-creme/40" : ""}`}>
+      <tr key={r.id} className={`border-t border-areia/50 dark:border-white/5 ${isCovered ? "text-tinta/60 dark:text-creme/50" : ""}`}>
         <td className="py-1.5 pr-1 text-xs leading-tight break-words">{r.name}</td>
         {months.map((m) => (
           <td key={m} className="py-1.5 px-0.5 text-right text-xs tnum text-tinta/60 dark:text-creme/60">
@@ -159,7 +159,7 @@ export function BudgetTable({
           <col className="w-[4.5rem]" />
         </colgroup>
         <thead>
-          <tr className="text-[11px] text-tinta/50 dark:text-creme/50">
+          <tr className="text-[11px] text-tinta/60 dark:text-creme/50">
             <th className="pb-1 text-left font-medium">Categoria</th>
             {months.map((m) => (
               <th key={m} className="pb-1 px-0.5 text-right font-medium">
@@ -187,7 +187,7 @@ export function BudgetTable({
         </tbody>
       </table>
       {outOfAverage && (
-        <p className="mt-2 text-[11px] text-tinta/50 dark:text-creme/50">* fora da média: ainda com movimentos sem categoria.</p>
+        <p className="mt-2 text-[11px] text-tinta/60 dark:text-creme/50">* fora da média: ainda com movimentos sem categoria.</p>
       )}
     </div>
   );

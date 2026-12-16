@@ -56,7 +56,7 @@ function Item({
     <>
       <span className="min-w-0 flex-1">
         <span className="block font-medium">{title}</span>
-        {hint && <span className="block text-sm text-tinta/50 dark:text-creme/50">{hint}</span>}
+        {hint && <span className="block text-sm text-tinta/60 dark:text-creme/50">{hint}</span>}
       </span>
       {right && <span className="shrink-0 flex items-center gap-2">{right}</span>}
       {(to || onClick) && <Next />}
@@ -127,7 +127,7 @@ function BankState({ bank }: { bank: BankRow | null | undefined }) {
                   : soon
                     ? `A ligação vale até ${until}, faltam ${days} dias. Renova quando puderes.`
                     : `A ligação vale até ${until}.`,
-                tone: expired ? "text-terracota" : soon ? "text-amber-700 dark:text-amber-300" : undefined,
+                tone: expired ? "text-terracota" : soon ? "text-amber-800 dark:text-amber-300" : undefined,
               },
             ]
           : []),
@@ -292,7 +292,7 @@ export function Definicoes() {
         <button className="btn-ghost w-full min-h-12" onClick={() => signOut()}>
           Terminar sessão
         </button>
-        <p className="text-center text-xs text-tinta/40 dark:text-creme/40">Contas a Dois, versão 0.2.0</p>
+        <p className="text-center text-xs text-tinta/60 dark:text-creme/50">Contas a Dois, versão 0.2.0</p>
       </div>
     </div>
   );

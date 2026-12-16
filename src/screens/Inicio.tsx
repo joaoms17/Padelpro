@@ -37,10 +37,10 @@ import { balanceSeries, salaryStatus, vocesSeries } from "@/lib/resumo";
 import { ForecastCard } from "@/components/ForecastCard";
 
 const muted = "text-tinta/60 dark:text-creme/60";
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
-const AMBER = "text-amber-700 dark:text-amber-300";
+const AMBER = "text-amber-800 dark:text-amber-300";
 const LINK = "font-semibold text-petroleo dark:text-petroleo";
 /** The hairline between the blocks of the page and between rows. */
 const LINE = "border-t border-areia/70 dark:border-white/10";
@@ -655,7 +655,7 @@ function DiaADia({
               {free.length} {free.length === 1 ? "categoria" : "categorias"} sem limite
             </span>
             <Eur cents={freeTotal} className="shrink-0 font-medium" />
-            <Chevron open={open} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
+            <Chevron open={open} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
           </button>
           <Expand open={open}>
             <ul className="pb-2 text-sm">

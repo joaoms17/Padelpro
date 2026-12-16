@@ -23,7 +23,7 @@ export function CategoryPicker({
     <div className="relative">
       <select
         id={id}
-        className={`input appearance-none pr-10 ${value == null ? "text-tinta/50 dark:text-creme/50" : ""} ${pulse}`}
+        className={`input appearance-none pr-10 ${value == null ? "text-tinta/60 dark:text-creme/50" : ""} ${pulse}`}
         value={value ?? ""}
         onChange={(e) => {
           onChange(e.target.value || null);
@@ -55,7 +55,7 @@ export function CategoryPicker({
       </select>
       <Chevron
         open={false}
-        className="pointer-events-none absolute right-4 top-1/2 -mt-2 w-4 h-4 text-tinta/50 dark:text-creme/50"
+        className="pointer-events-none absolute right-4 top-1/2 -mt-2 w-4 h-4 text-tinta/60 dark:text-creme/50"
       />
     </div>
   );

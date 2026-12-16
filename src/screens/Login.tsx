@@ -42,7 +42,7 @@ export function Login() {
 
         {!configured && (
           <div className="text-sm">
-            <p className="font-medium text-amber-700 dark:text-amber-300">Supabase por configurar</p>
+            <p className="font-medium text-amber-800 dark:text-amber-300">Supabase por configurar</p>
             <p className="text-tinta/60 dark:text-creme/60 mt-1">
               Define <code>VITE_SUPABASE_URL</code> e{" "}
               <code>VITE_SUPABASE_ANON_KEY</code> no <code>.env</code> (ver README).
@@ -102,7 +102,7 @@ export function Login() {
           </button>
         </p>
 
-        <p className="text-center text-xs text-tinta/50 dark:text-creme/50">
+        <p className="text-center text-xs text-tinta/60 dark:text-creme/50">
           Entras uma vez e a app guarda a sessão.
         </p>
       </div>

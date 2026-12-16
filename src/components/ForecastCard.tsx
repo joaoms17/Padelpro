@@ -50,7 +50,7 @@ export function ForecastCard({
         <div className="py-1.5">
           <Line label="Ainda vai entrar" cents={comeTotal} sign="+" bare />
           {come.length === 0 ? (
-            <p className="text-xs text-tinta/50 dark:text-creme/50">Já entrou tudo o que era esperado.</p>
+            <p className="text-xs text-tinta/60 dark:text-creme/50">Já entrou tudo o que era esperado.</p>
           ) : (
             come.map((l) => <Line key={l.label} label={l.label} cents={l.cents} sub />)
           )}
@@ -76,7 +76,7 @@ function Line({ label, cents, sign, sub = false, bare = false }: { label: string
       className={`flex items-baseline justify-between gap-3 ${bare ? "" : sub ? "pl-4 text-xs text-tinta/60 dark:text-creme/60 py-0.5" : "py-1.5"}`}
     >
       <span className="min-w-0 truncate">
-        {sign && <span className="text-tinta/40 dark:text-creme/40">{sign} </span>}
+        {sign && <span className="text-tinta/60 dark:text-creme/50">{sign} </span>}
         {label}
       </span>
       <span className="shrink-0 tnum">

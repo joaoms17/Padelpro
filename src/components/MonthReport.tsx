@@ -41,7 +41,7 @@ import { JoanaDuetCard } from "./JoanaDuetCard";
 
 export type ReportMode = "real" | "modelo";
 
-const muted = "text-tinta/50 dark:text-creme/50";
+const muted = "text-tinta/60 dark:text-creme/50";
 const soft = "text-tinta/70 dark:text-creme/70";
 const LIST = "divide-y divide-areia/70 dark:divide-white/10";
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -99,7 +99,7 @@ function Line({
         {sub && <span className={`block text-xs ${muted} break-words`}>{sub}</span>}
       </span>
       <span className={`shrink-0 text-right tnum ${strong ? "font-semibold" : ""}`}>{right}</span>
-      {open != null && <Chevron open={open} className="mt-0.5 w-4 h-4 text-tinta/40 dark:text-creme/40" />}
+      {open != null && <Chevron open={open} className="mt-0.5 w-4 h-4 text-tinta/60 dark:text-creme/50" />}
     </>
   );
   const cls = `flex items-start justify-between gap-3 ${dense ? "py-1.5" : "py-2.5"}`;
@@ -124,7 +124,7 @@ function Line({
 function Tag({ tag }: { tag: IncomeTag }) {
   const cls = {
     ok: "text-petroleo",
-    warn: "text-amber-700 dark:text-amber-300",
+    warn: "text-amber-800 dark:text-amber-300",
     info: "text-tinta/60 dark:text-creme/60",
   }[tag.tone];
   return <span className={`font-medium ${cls}`}>{tag.text}</span>;
@@ -428,7 +428,7 @@ function ModelLines({
           </Link>
         </p>
       )}
-      {running && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">O mês ainda não acabou: o modelo já conta com as entradas do mês inteiro.</p>}
+      {running && <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">O mês ainda não acabou: o modelo já conta com as entradas do mês inteiro.</p>}
       <p className={`mt-2 text-xs ${muted}`}>
         Ordenado normal (sem prémio), representação e renda no valor do mês,{" "}
         {joanaDuet != null ? "tudo o que a Joana recebeu na Duet" : "o que a Joana pôs na conta"}, a casa como foi e as mesadas do plano.
@@ -482,7 +482,7 @@ function Entradas({ b, data, month, duet }: { b: MonthBreakdown; data: EngineDat
         {!joanaLine && <div className="py-2.5">{duetCard}</div>}
       </div>
       {missing.length > 0 && (
-        <div className="mt-2 text-xs text-amber-700 dark:text-amber-300 space-y-0.5">
+        <div className="mt-2 text-xs text-amber-800 dark:text-amber-300 space-y-0.5">
           {missing.map((m) => (
             <p key={`${m.key}-${m.label}`}>
               {running ? "Ainda não entrou" : "Faltou entrar"}: {m.label} {formatEuros(m.cents)} (costuma ser dia {m.day})

@@ -62,7 +62,7 @@ export function EmptyState({
   return (
     <div className="py-10 text-center space-y-1">
       <p className="font-medium">{title}</p>
-      {hint && <p className="text-sm text-tinta/50 dark:text-creme/50">{hint}</p>}
+      {hint && <p className="text-sm text-tinta/60 dark:text-creme/50">{hint}</p>}
     </div>
   );
 }

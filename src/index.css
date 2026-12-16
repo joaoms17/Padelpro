@@ -192,7 +192,7 @@ h2.uppercase {
   100% { transform: scale(1); box-shadow: 0 0 0 12px rgb(var(--petroleo) / 0); }
 }
 .pulse-once {
-  animation: pulse-once 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: pulse-once 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* One icon or word turning into the next. */
@@ -224,7 +224,7 @@ h2.uppercase {
   from { clip-path: inset(0 0 100% 0); transform: translateY(8px); }
   to { clip-path: inset(0 0 0 0); transform: none; }
 }
-.reveal { animation: reveal 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.reveal { animation: reveal 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 /* A skeleton waits 150 ms before showing: a fast load shows nothing grey. */
 .skeleton-wait { animation: fade-in 200ms ease-out 150ms both; }

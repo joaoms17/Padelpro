@@ -24,7 +24,7 @@ import { Bar, Eur, Section, Skeleton } from "./kit";
 import { Chevron, Expand } from "./motion";
 
 const muted = "text-tinta/60 dark:text-creme/60";
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
 const LINK = "press-row font-medium text-petroleo dark:text-petroleo";
@@ -374,7 +374,7 @@ function Expandable({ head, sub, canOpen, children }: { head: ReactNode; sub: Re
           <span className={`mt-1 block text-xs ${faint}`}>{sub}</span>
         </span>
         {canOpen ? (
-          <Chevron open={open} className="mt-1 w-4 h-4 text-tinta/40 dark:text-creme/40" />
+          <Chevron open={open} className="mt-1 w-4 h-4 text-tinta/60 dark:text-creme/50" />
         ) : (
           <span className="w-4 shrink-0" aria-hidden />
         )}

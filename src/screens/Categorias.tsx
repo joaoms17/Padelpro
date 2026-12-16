@@ -138,7 +138,7 @@ export function Categorias() {
         ))
       )}
 
-      <p className="text-sm text-tinta/50 dark:text-creme/50 leading-relaxed">
+      <p className="text-sm text-tinta/60 dark:text-creme/50 leading-relaxed">
         <LockIcon className="w-3.5 h-3.5 -mt-0.5 mr-1" />
         Categorias que a app usa nas contas (ordenado, representação, renda, Joana, e a de cada um de vocês):
         podes mudar a ordem e o nome (menos os de «Para vocês»), mas não o separador nem removê-las.
@@ -216,7 +216,7 @@ function GroupSection({
                     onClick={() => onEdit(c)}
                   >
                     {locked && (
-                      <span className="text-tinta/40 dark:text-creme/40" aria-label="usada nos cálculos">
+                      <span className="text-tinta/60 dark:text-creme/50" aria-label="usada nos cálculos">
                         <LockIcon />
                       </span>
                     )}
@@ -250,7 +250,7 @@ function GroupSection({
       <button
         type="button"
         aria-expanded={adding}
-        className="press-row w-full flex items-center gap-2 py-3 text-left text-sm text-tinta/50 dark:text-creme/50"
+        className="press-row w-full flex items-center gap-2 py-3 text-left text-sm text-tinta/60 dark:text-creme/50"
         onClick={() => setAdding((a) => !a)}
       >
         <PlusX open={adding} className="w-4 h-4" />
@@ -356,7 +356,7 @@ function EditCategory({
               </option>
             ))}
           </select>
-          <p className="text-xs text-tinta/50 dark:text-creme/50 mt-1.5">
+          <p className="text-xs text-tinta/60 dark:text-creme/50 mt-1.5">
             {locked
               ? "A app usa esta categoria nos cálculos, por isso fica neste separador."
               : "O separador conta para as métricas: entradas, contas fixas, dia a dia, etc."}
@@ -399,13 +399,13 @@ function EditCategory({
                 </div>
                 <CategoryPicker value={target} allowNone={false} onChange={setTarget} />
                 {budget > 0 && targetCat && targetCat.id !== c.id && (
-                  <p className="text-xs text-tinta/50 dark:text-creme/50">
+                  <p className="text-xs text-tinta/60 dark:text-creme/50">
                     {targetCat.grp === c.grp
                       ? `O orçamento (${formatCents(budget)}) junta-se ao de «${targetCat.name}».`
                       : `O orçamento (${formatCents(budget)}) deixa de contar: «${targetCat.name}» está noutro separador.`}
                   </p>
                 )}
-                <p className="text-xs text-tinta/50 dark:text-creme/50">
+                <p className="text-xs text-tinta/60 dark:text-creme/50">
                   Isto não se pode anular: os movimentos ficam na categoria escolhida.
                 </p>
                 <button

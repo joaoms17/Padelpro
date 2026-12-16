@@ -223,7 +223,7 @@ export function ImportStatement({
                 >
                   <span className="min-w-0">
                     <span className="block truncate">{it.description_raw}</span>
-                    <span className="text-xs text-tinta/50 dark:text-creme/50">
+                    <span className="text-xs text-tinta/60 dark:text-creme/50">
                       {formatDate(it.booking_date)}
                     </span>
                   </span>
@@ -233,7 +233,7 @@ export function ImportStatement({
                 </div>
               ))}
               {n === 0 && (
-                <div className="py-4 text-sm text-tinta/50 dark:text-creme/50">
+                <div className="py-4 text-sm text-tinta/60 dark:text-creme/50">
                   Nenhum movimento reconhecido. Ajusta as colunas acima.
                 </div>
               )}

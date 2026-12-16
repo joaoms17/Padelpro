@@ -103,7 +103,7 @@ function names(rows: EngineTx[]): string {
 function TxLine({ t, today, onOpen }: { t: EngineTx; today: string; onOpen: (t: EngineTx) => void }) {
   return (
     <button onClick={() => onOpen(t)} className="press-row w-full flex items-center gap-3 py-2.5 text-left text-sm">
-      <span className="shrink-0 tnum text-tinta/50 dark:text-creme/50">{shortDate(t.booking_date, today)}</span>
+      <span className="shrink-0 tnum text-tinta/60 dark:text-creme/50">{shortDate(t.booking_date, today)}</span>
       <span className="min-w-0 flex-1 flex items-center gap-1.5">
         <span className="truncate">{t.description_raw || "Sem descrição"}</span>
         {t.pontual && (
@@ -174,10 +174,10 @@ function GroupHead({
     >
       <span className="min-w-0 flex-1">
         <span className="block font-medium truncate">{title}</span>
-        <span className="block text-xs text-tinta/50 dark:text-creme/50 truncate">{sub}</span>
+        <span className="block text-xs text-tinta/60 dark:text-creme/50 truncate">{sub}</span>
       </span>
       <span className="shrink-0 font-medium">{right}</span>
-      <Chevron open={open} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
+      <Chevron open={open} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
     </button>
   );
 }
@@ -375,7 +375,7 @@ export function TriageGroup({
             <div className="space-y-1.5">
               <CategoryPicker value={catId} onChange={setCatId} allowNone={false} placeholder="Escolher categoria…" />
               {catId && catId === group.suggestion && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">Sugerida pela app. Muda se não for esta.</p>
+                <p className="text-xs text-amber-800 dark:text-amber-300">Sugerida pela app. Muda se não for esta.</p>
               )}
             </div>
 
@@ -388,7 +388,7 @@ export function TriageGroup({
                   sub={`Os próximos que contêm “${ruleKeyword}” ficam nesta categoria.`}
                 />
                 <Expand open={applyRule}>
-                  <p className="pl-9 pt-1 text-xs text-tinta/50 dark:text-creme/50" aria-live="polite">
+                  <p className="pl-9 pt-1 text-xs text-tinta/60 dark:text-creme/50" aria-live="polite">
                     {preview === "error" ? (
                       <>
                         Não consegui contar os movimentos.{" "}
@@ -488,7 +488,7 @@ export function ValidateGroup({
         <Expand open={shown}>
           <div className="pb-5 space-y-3">
             <TxLines rows={group.rows} today={today} first={5} onOpen={onOpen} />
-            <p className="text-xs text-tinta/50 dark:text-creme/50">Toca num movimento para o mudar.</p>
+            <p className="text-xs text-tinta/60 dark:text-creme/50">Toca num movimento para o mudar.</p>
             {error && <p className="text-sm text-terracota">Não consegui confirmar: {error}</p>}
             <div ref={actionRef} className="scroll-mb-40">
               <ConfirmButton

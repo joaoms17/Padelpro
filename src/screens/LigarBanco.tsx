@@ -190,7 +190,7 @@ export function LigarBanco() {
               </p>
             )}
             {(expiringSoon || expired) && (
-              <p className={expired ? "text-terracota" : "text-amber-700 dark:text-amber-300"}>
+              <p className={expired ? "text-terracota" : "text-amber-800 dark:text-amber-300"}>
                 {expired
                   ? "A ligação expirou. Renova para voltar a sincronizar."
                   : `A ligação ao Santander expira em ${days} dias. Renova quando puderes.`}
@@ -231,7 +231,7 @@ export function LigarBanco() {
             </button>
           </div>
 
-          <p className="text-xs text-tinta/50 dark:text-creme/50 leading-relaxed">
+          <p className="text-xs text-tinta/60 dark:text-creme/50 leading-relaxed">
             A sincronização automática corre duas vezes por dia.
           </p>
         </>
@@ -251,7 +251,7 @@ export function LigarBanco() {
 
       {installed ? (
         <div className="space-y-3">
-          <p className="font-medium text-amber-700 dark:text-amber-300">Liga o banco no Safari ou no computador</p>
+          <p className="font-medium text-amber-800 dark:text-amber-300">Liga o banco no Safari ou no computador</p>
           <p className="text-sm text-tinta/70 dark:text-creme/70 leading-relaxed">
             Na app instalada, o banco volta para o Safari, que não tem a sessão da autorização, e ela expira. Abre este
             endereço no computador (recomendado) ou no Safari e entra com a tua conta:
@@ -298,13 +298,13 @@ export function LigarBanco() {
 function Line({ k, v, tone }: { k: string; v: ReactNode; tone?: "warn" | "bad" }) {
   return (
     <div className="flex justify-between gap-3 py-2.5">
-      <dt className="text-tinta/50 dark:text-creme/50">{k}</dt>
+      <dt className="text-tinta/60 dark:text-creme/50">{k}</dt>
       <dd
         className={`tnum text-right ${
           tone === "bad"
             ? "text-terracota font-medium"
             : tone === "warn"
-              ? "text-amber-700 dark:text-amber-300"
+              ? "text-amber-800 dark:text-amber-300"
               : "text-tinta dark:text-creme"
         }`}
       >

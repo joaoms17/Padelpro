@@ -86,7 +86,7 @@ function dayLabel(iso: string, today: string): string {
 function Tag({ tone = "grey", children }: { tone?: "grey" | "amber"; children: string }) {
   const cls =
     tone === "amber"
-      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+      ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
       : "bg-tinta/5 text-tinta/60 dark:bg-white/10 dark:text-creme/60";
   return <span className={`shrink-0 rounded-full px-1.5 py-px text-[11px] leading-4 ${cls}`}>{children}</span>;
 }
@@ -467,7 +467,7 @@ export function Movimentos() {
                 : `${leftCat === 1 ? "movimento" : "movimentos"}${allMonths ? "" : ` de ${monthWord}`} sem categoria.`}
             </Hero>
             {triage.length > 0 && (
-              <p className="text-sm text-tinta/50 dark:text-creme/50">Uma categoria chega para o grupo inteiro.</p>
+              <p className="text-sm text-tinta/60 dark:text-creme/50">Uma categoria chega para o grupo inteiro.</p>
             )}
             {otherMonths(nCat, engine.everyToCategorize.filter((t) => !gone.has(t.id)).length)}
           </div>
@@ -621,7 +621,7 @@ export function Movimentos() {
       )}
 
       {view.strayApplePay > 0 && (
-        <p className="text-xs text-tinta/50 dark:text-creme/50">
+        <p className="text-xs text-tinta/60 dark:text-creme/50">
           {view.strayApplePay === 1
             ? "1 nota do Apple Pay sem par no banco (não conta)."
             : `${view.strayApplePay} notas do Apple Pay sem par no banco (não contam).`}
@@ -639,7 +639,7 @@ function TxRow({ t, name, onOpen }: { t: EngineTx & { merchant_clean?: string | 
     <button onClick={() => onOpen(t)} className="press-row w-full flex items-center justify-between gap-3 py-3 text-left">
       <div className="min-w-0">
         <div className="font-medium truncate">{t.merchant_clean || rowTitle(t.description_raw) || "Movimento"}</div>
-        <div className="flex items-center gap-1.5 min-w-0 text-xs text-tinta/50 dark:text-creme/50">
+        <div className="flex items-center gap-1.5 min-w-0 text-xs text-tinta/60 dark:text-creme/50">
           {name ? <span className="truncate">{name}</span> : <span className="truncate text-terracota font-medium">Por categorizar</span>}
           {name && SUGGESTED.has(t.category_source ?? "") && <Tag tone="amber">sugestão</Tag>}
           {t.pontual && <Tag>pontual</Tag>}

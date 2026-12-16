@@ -53,7 +53,7 @@ import {
 } from "@/lib/planView";
 
 const muted = "text-tinta/60 dark:text-creme/60";
-const faint = "text-tinta/50 dark:text-creme/50";
+const faint = "text-tinta/60 dark:text-creme/50";
 const rows = "divide-y divide-areia/70 dark:divide-white/10";
 
 const EXTRAS: { value: ExtrasRule; label: string }[] = [
@@ -236,7 +236,7 @@ function Step({
           {sub && <span className={`block text-xs leading-snug ${faint}`}>{sub}</span>}
         </span>
         <span className="shrink-0 tnum">{value}</span>
-        <Chevron open={open} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
+        <Chevron open={open} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
       </button>
       <Expand open={open} id={`${id}-detalhe`}>
         <div className="pt-1 pb-6">{children}</div>
@@ -658,7 +658,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
           </Reveal>
           <div className="mt-3">
             {pendingApply ? (
-              <button onClick={() => show("mesadas")} className="press-row min-h-10 text-left text-sm font-medium text-amber-700 dark:text-amber-300">
+              <button onClick={() => show("mesadas")} className="press-row min-h-10 text-left text-sm font-medium text-amber-800 dark:text-amber-300">
                 Há alterações por aplicar: Este mês ainda conta com os valores antigos.
               </button>
             ) : plan.active ? (
@@ -790,7 +790,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
                   <span className="block font-medium">O que mudar no banco</span>
                   <span className={`block text-xs ${faint}`}>Até {monthDay(plan.start_month, "first")}</span>
                 </span>
-                <Chevron open={bankOpen} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
+                <Chevron open={bankOpen} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
               </button>
               <Expand open={bankOpen}>
                 <div className="pb-4 space-y-3">
@@ -1179,7 +1179,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
         {reality && (
           <div className="mt-4 space-y-1.5 text-sm">
             {(steps.fixas || steps.dia) && (
-              <p className={reality.ok ? "text-petroleo" : "text-amber-700 dark:text-amber-300"}>
+              <p className={reality.ok ? "text-petroleo" : "text-amber-800 dark:text-amber-300"}>
                 Em {monthsList(reality.months)} a casa custou em média {formatEuros(reality.casaMedia)}
                 {covers.length > 0 && " (sem o que passa para a mesada)"}; o plano conta com {formatEuros(reality.casaPlano)}.
                 {view.averages.provisorio && " (meses ainda com movimentos sem categoria)"}
@@ -1244,7 +1244,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
               </tbody>
             </table>
             {firstLow && (
-              <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Em {monthName(firstLow.month)} o saldo fica abaixo de um mês de casa.</p>
+              <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">Em {monthName(firstLow.month)} o saldo fica abaixo de um mês de casa.</p>
             )}
             <div className="mt-3">
               <Fold title="Como se faz a conta">

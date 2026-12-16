@@ -41,7 +41,7 @@ export function Num({ value, className = "", countIn = false }: { value: number;
 export function Pill({ tone = "grey", children }: { tone?: "green" | "amber" | "grey" | "red"; children: ReactNode }) {
   const cls = {
     green: "bg-petroleo/10 text-petroleo",
-    amber: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    amber: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
     grey: "bg-tinta/5 text-tinta/60 dark:bg-white/10 dark:text-creme/60",
     red: "bg-terracota/10 text-terracota",
   }[tone];
@@ -67,24 +67,31 @@ export function Segmented<T extends string>({
   label?: string;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
-  const [mark, setMark] = useState<{ left: number; width: number } | null>(null);
+  // `glide` is on when the choice changed (the mark slides there) and off when
+  // only the sizes changed (fonts loading, a resize: it lands at once).
+  const [mark, setMark] = useState<{ left: number; width: number; glide: boolean } | null>(null);
   const first = useRef(true);
-  const measure = () => {
-    const el = wrap.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    setMark(el ? { left: el.offsetLeft, width: el.offsetWidth } : null);
+  const measure = (glide: boolean) => {
+    const el = wrap.current?.querySelector<HTMLElement>('[data-active="true"]');
+    setMark(el ? { left: el.offsetLeft, width: el.offsetWidth, glide } : null);
   };
-  useLayoutEffect(measure, [value, options.length]);
+  const seen = useRef(false);
+  useLayoutEffect(() => {
+    measure(seen.current);
+    seen.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, options.length]);
   useEffect(() => {
     const el = wrap.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => measure(false));
     ro.observe(el);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!scroll) return;
-    const el = wrap.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const el = wrap.current?.querySelector<HTMLElement>('[data-active="true"]');
     el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: first.current || reducedMotion() ? "auto" : "smooth" });
     first.current = false;
   }, [value, scroll]);
@@ -94,15 +101,17 @@ export function Segmented<T extends string>({
     >
       <div
         ref={wrap}
-        role="tablist"
+        role="radiogroup"
         aria-label={label}
         className={`relative inline-flex ${scroll ? "gap-1" : "rounded-full border border-areia dark:border-white/10 p-0.5"} text-sm`}
       >
         {mark && (
           <span
             aria-hidden
-            className="absolute top-0.5 bottom-0.5 rounded-full bg-tinta dark:bg-creme transition-[left,width] duration-300 motion-reduce:transition-none"
-            style={{ left: mark.left, width: mark.width, transitionTimingFunction: EASE, top: scroll ? 0 : undefined, bottom: scroll ? 0 : undefined }}
+            className={`absolute rounded-full bg-tinta dark:bg-creme ${scroll ? "top-0 bottom-0" : "top-0.5 bottom-0.5"} ${
+              mark.glide ? "transition-[left,width] duration-300 motion-reduce:transition-none" : ""
+            }`}
+            style={{ left: mark.left, width: mark.width, transitionTimingFunction: EASE }}
           />
         )}
         {options.map((o) => {
@@ -110,10 +119,11 @@ export function Segmented<T extends string>({
           return (
             <button
               key={o.value}
-              role="tab"
-              aria-selected={active}
+              role="radio"
+              aria-checked={active}
+              data-active={active}
               onClick={() => onChange(o.value)}
-              className={`press relative shrink-0 whitespace-nowrap rounded-full ${scroll ? "px-3.5 py-2" : "px-3 py-1.5"} ${
+              className={`press relative shrink-0 whitespace-nowrap rounded-full min-h-10 ${scroll ? "px-3.5 py-2.5" : "px-3.5 py-2"} transition-colors duration-300 ${
                 active ? "text-creme dark:text-tinta font-medium" : "text-tinta/60 dark:text-creme/60"
               }`}
             >
@@ -132,7 +142,7 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`press shrink-0 rounded-full px-3 py-1.5 text-sm border ${
+      className={`press shrink-0 rounded-full min-h-10 px-3.5 py-2 text-sm border ${
         active
           ? "bg-tinta text-creme border-tinta dark:bg-creme dark:text-tinta dark:border-creme"
           : "border-areia dark:border-white/10 text-tinta/70 dark:text-creme/70"
@@ -215,7 +225,7 @@ export function Row({
     <>
       <span className="min-w-0">
         <span className={`block truncate ${strong ? "font-semibold" : ""}`}>{label}</span>
-        {sub && <span className="block text-xs text-tinta/50 dark:text-creme/50 truncate">{sub}</span>}
+        {sub && <span className="block text-xs text-tinta/60 dark:text-creme/50 truncate">{sub}</span>}
       </span>
       <span className={`shrink-0 text-right ${strong ? "font-semibold" : ""}`}>{right}</span>
     </>
@@ -287,8 +297,16 @@ export function Skeleton({ className = "" }: { className?: string }) {
  * Loading / error states for a screen that reads the engine data: the shape
  * of a screen (title, one big number, a few lines) shows at once.
  */
-export function Loading({ error }: { error?: string | null }) {
-  if (error) return <p className="py-10 text-center text-sm text-terracota">Não consegui carregar: {error}</p>;
+export function Loading({ error, onRetry }: { error?: string | null; onRetry?: () => void }) {
+  if (error)
+    return (
+      <div className="py-10 space-y-4 text-center">
+        <p className="text-sm text-terracota">Não consegui carregar: {error}</p>
+        <button className="btn-ghost w-full min-h-12" onClick={onRetry ?? (() => window.location.reload())}>
+          Tentar outra vez
+        </button>
+      </div>
+    );
   // Only shows if the data takes longer than a moment, so a fast load doesn't flash grey.
   return (
     <div className="space-y-6 pt-2 skeleton-wait" role="status" aria-label="A carregar">
@@ -400,10 +418,10 @@ export function Fold({
       >
         <span className="min-w-0 flex-1">
           <span className="block font-medium truncate">{title}</span>
-          {sub && <span className="block text-xs text-tinta/50 dark:text-creme/50 truncate">{sub}</span>}
+          {sub && <span className="block text-xs text-tinta/60 dark:text-creme/50 truncate">{sub}</span>}
         </span>
         {right && <span className="shrink-0 text-right">{right}</span>}
-        <Chevron open={open} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
+        <Chevron open={open} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
       </button>
       <Expand open={open}>
         <div className={card ? "px-5 pb-5" : "pb-4"}>{children}</div>

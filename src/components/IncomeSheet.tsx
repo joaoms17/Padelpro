@@ -276,7 +276,7 @@ export function IncomeSheet({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
-          <p className="text-xs text-tinta/50 dark:text-creme/50 mt-1">
+          <p className="text-xs text-tinta/60 dark:text-creme/50 mt-1">
             {!keyword.trim()
               ? "Sem palavra-chave, a app assume que entrou depois do dia indicado."
               : matches.length === 0
