@@ -1,5 +1,5 @@
 // One row per group of movements: "Por categorizar" (choose a category once
-// for the whole group) and "Por validar" (confirm what the app filed). The
+// for the whole group) and "Por confirmar" (confirm what the app filed). The
 // group being worked on is open; the others wait as one line each. A saved
 // group shows its check, then leaves in place.
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -12,7 +12,8 @@ import { learnKeywordRule, previewKeyword } from "@/data/rules";
 import { normalizeKeyword } from "@shared/categorize";
 import { errorMessage } from "@/lib/errors";
 import { formatSigned } from "@/lib/format";
-import { ruleReach, rowTitle, type CategoryRows, type TriageGroup as Group } from "@/lib/triage";
+import { listName, ruleReach, type CategoryRows, type TriageGroup as Group } from "@/lib/triage";
+import type { FilingChange } from "@/lib/restore";
 import type { EngineTx } from "@/lib/month";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -25,9 +26,18 @@ export interface Saved {
   message: string;
   /** Saved, but something on top of it failed (stays on screen). */
   error?: string;
+  /**
+   * What each movement held before, for "Anular". Left out when the way back
+   * isn't exact: a rule was made too, or some movement had been filed by one
+   * of you meanwhile (it was kept, and must not be undone).
+   */
+  changes?: FilingChange[];
 }
 
 type Phase = "idle" | "busy" | "saved" | "gone";
+
+/** What a movement held before this save, to put it back on "Anular". */
+const before = (t: EngineTx) => ({ category_id: t.category_id ?? null, category_source: t.category_source ?? null });
 
 /**
  * After the check has shown for a moment, the group leaves, and the screen is
@@ -50,6 +60,73 @@ function useLeave(phase: Phase, setPhase: (p: Phase) => void, onLeave: () => voi
 }
 
 /**
+ * A group that was done comes back to do: "Anular" put its movements back
+ * (it opens again in place, with the category it had before the save), or
+ * its movements changed (one was filed in the sheet, a new one came in).
+ */
+function useComesBack(ids: string[], leaving: boolean, setPhase: (f: (p: Phase) => Phase) => void, onUndone: () => void) {
+  const key = ids.join();
+  const was = useRef({ key, leaving });
+  const undone = useRef(onUndone);
+  undone.current = onUndone;
+  useEffect(() => {
+    const unleft = was.current.leaving && !leaving;
+    const changed = was.current.key !== key;
+    was.current = { key, leaving };
+    if (!unleft && !changed) return;
+    setPhase((p) => (p === "saved" || p === "gone" ? "idle" : p));
+    if (unleft) undone.current();
+  }, [key, leaving, setPhase]);
+}
+
+/** The keep-in-place that runs now (one at a time), so it can be stopped. */
+let stopKeeping: (() => void) | null = null;
+
+/**
+ * While one group closes and the tapped one opens, keep the tapped head where
+ * it is on screen: the group closing above it would otherwise pull it up from
+ * under the finger. The scroll is put right each time a row of the list
+ * changes height, before the frame is drawn. Stops when the rows have settled,
+ * or as soon as the page is touched or scrolled by hand.
+ */
+function keepInPlace(el: HTMLElement) {
+  stopKeeping?.();
+  const list = el.closest<HTMLElement>("[data-keep-place]");
+  if (!list) return;
+  const top = el.getBoundingClientRect().top;
+  const fix = () => {
+    const moved = el.getBoundingClientRect().top - top;
+    if (Math.abs(moved) >= 0.5) window.scrollBy(0, moved);
+  };
+  let stop = () => {};
+  const done = () => {
+    stop();
+    clearTimeout(timer);
+    window.removeEventListener("touchstart", done);
+    window.removeEventListener("wheel", done);
+    if (stopKeeping === done) stopKeeping = null;
+  };
+  window.addEventListener("touchstart", done, { once: true, passive: true });
+  window.addEventListener("wheel", done, { once: true, passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    // Called after layout and before paint: the fix lands in the same frame.
+    const ro = new ResizeObserver(fix);
+    for (const row of Array.from(list.children)) ro.observe(row);
+    stop = () => ro.disconnect();
+  } else {
+    let raf = 0;
+    const tick = () => {
+      fix();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    stop = () => cancelAnimationFrame(raf);
+  }
+  const timer = window.setTimeout(done, 420);
+  stopKeeping = done;
+}
+
+/**
  * When a group opens (tapped, or next in line after a save), its confirm
  * button is brought into reach above the tab bar and the toast, once the
  * rows around it have settled.
@@ -63,7 +140,12 @@ function useActionInReach(open: boolean) {
     if (!opened) return;
     // A group leaving above folds in the same move, so this waits for both.
     const reduce = reducedMotion();
-    const t = setTimeout(() => ref.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" }), reduce ? 0 : 340);
+    const t = setTimeout(() => {
+      // The tapped head was held in place while the rows moved; from here
+      // the page scrolls on purpose.
+      stopKeeping?.();
+      ref.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    }, reduce ? 0 : 340);
     return () => clearTimeout(t);
   }, [open]);
   return ref;
@@ -93,7 +175,7 @@ function GroupTotal({ total, net, hasCredits }: { total: number; net: number; ha
 function names(rows: EngineTx[]): string {
   const seen: string[] = [];
   for (const t of rows) {
-    const n = t.merchant_clean || rowTitle(t.description_raw) || "Sem descrição";
+    const n = listName(t) || "Sem descrição";
     if (!seen.includes(n)) seen.push(n);
   }
   if (seen.length <= 2) return seen.join(" e ");
@@ -168,13 +250,17 @@ function GroupHead({
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={(e) => {
+        // A tap (not the next group opening after a save) keeps its place.
+        keepInPlace(e.currentTarget);
+        onToggle();
+      }}
       aria-expanded={open}
       className="press-row w-full flex items-center gap-3 py-3.5 text-left select-none"
     >
       <span className="min-w-0 flex-1">
         <span className="block font-medium truncate">{title}</span>
-        <span className="block text-xs text-tinta/60 dark:text-creme/50 truncate">{sub}</span>
+        <span className="block text-xs text-tinta/60 dark:text-creme/50 line-clamp-2">{sub}</span>
       </span>
       <span className="shrink-0 font-medium">{right}</span>
       <Chevron open={open} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
@@ -210,15 +296,18 @@ function ConfirmButton({
       onClick={() => state === "idle" && !disabled && onClick()}
     >
       <Swap id={state}>
-        {state === "done" ? (
-          <span className="inline-flex items-center gap-2">
-            <CheckIcon /> {doneLabel}
-          </span>
-        ) : state === "busy" ? (
-          busyLabel
-        ) : (
-          label
-        )}
+        {/* One line box for every state (the check sets no baseline), so the button never grows. */}
+        <span className="inline-flex h-6 items-center gap-2 align-top">
+          {state === "done" ? (
+            <>
+              <CheckIcon /> {doneLabel}
+            </>
+          ) : state === "busy" ? (
+            busyLabel
+          ) : (
+            label
+          )}
+        </span>
       </Swap>
     </button>
   );
@@ -229,6 +318,7 @@ export function TriageGroup({
   group,
   open,
   leaving,
+  appear = false,
   onToggle,
   today,
   categoryName,
@@ -244,6 +334,8 @@ export function TriageGroup({
   open: boolean;
   /** Already filed (the screen knows before the reload). */
   leaving: boolean;
+  /** Back after "Anular": it opens from nothing in its place. */
+  appear?: boolean;
   onToggle: () => void;
   today: string;
   categoryName: (id: string) => string;
@@ -265,8 +357,11 @@ export function TriageGroup({
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [pulse, fire] = usePulse();
+  // The category chosen before the last save (a quick tile changes it), for "Anular".
+  const catBefore = useRef(catId);
   const ids = group.rows.map((r) => r.id);
   useLeave(phase, setPhase, () => onLeave(ids));
+  useComesBack(ids, leaving, setPhase, () => setCatId(catBefore.current));
   // The saved group stays open with its check, and leaves as a whole.
   const shown = open || phase === "saved" || phase === "gone";
   const actionRef = useActionInReach(open);
@@ -295,6 +390,8 @@ export function TriageGroup({
 
   async function save(categoryId: string) {
     if (busy) return;
+    catBefore.current = catId;
+    const changes: FilingChange[] = group.rows.map((r) => ({ id: r.id, before: before(r), after_category_id: categoryId }));
     setPhase("busy");
     setError(null);
     let saved = 0;
@@ -314,18 +411,20 @@ export function TriageGroup({
           : ` ${skipped} já tinham sido categorizados por um de vocês e ficaram como estavam.`;
     }
     let failed: string | undefined;
+    let ruled = false;
     if (applyRule && ruleKeyword) {
       try {
         // Only the movements still to come: the past is never re-filed from here.
         await learnKeywordRule({ householdId, keyword: ruleKeyword, categoryId, createdBy, applyToPast: false });
-        message += ` Os próximos que contêm “${ruleKeyword}” ficam já nesta categoria.`;
+        ruled = true;
+        message += ` Os próximos que contêm «${ruleKeyword}» ficam já nesta categoria.`;
       } catch (e) {
-        failed = `Guardei os movimentos, mas a regra para “${ruleKeyword}” falhou: ${errorMessage(e)}`;
+        failed = `Guardei os movimentos, mas a regra para «${ruleKeyword}» falhou: ${errorMessage(e)}`;
       }
     }
     setPhase("saved");
     fire();
-    onSaved({ ids, message, error: failed });
+    onSaved({ ids, message, error: failed, changes: skipped === 0 && !ruled ? changes : undefined });
   }
 
   const sub = [
@@ -338,7 +437,7 @@ export function TriageGroup({
     .join(", ");
 
   return (
-    <Expand open={!(phase === "gone" || (leaving && phase !== "saved"))}>
+    <Expand appear={appear} open={!(phase === "gone" || (leaving && phase !== "saved"))}>
       <div className="border-b border-areia/70 dark:border-white/10">
         <GroupHead
           title={group.label}
@@ -385,7 +484,7 @@ export function TriageGroup({
                   on={applyRule}
                   onChange={setApplyRule}
                   label="Aplicar também aos próximos"
-                  sub={`Os próximos que contêm “${ruleKeyword}” ficam nesta categoria.`}
+                  sub={`Os próximos que contêm «${ruleKeyword}» ficam nesta categoria.`}
                 />
                 <Expand open={applyRule}>
                   <p className="pl-9 pt-1 text-xs text-tinta/60 dark:text-creme/50" aria-live="polite">
@@ -432,6 +531,7 @@ export function ValidateGroup({
   name,
   open,
   leaving,
+  appear = false,
   onToggle,
   today,
   onOpen,
@@ -443,6 +543,8 @@ export function ValidateGroup({
   open: boolean;
   /** Already confirmed (this group or "every group at once"). */
   leaving: boolean;
+  /** Back after "Anular": it opens from nothing in its place. */
+  appear?: boolean;
   onToggle: () => void;
   today: string;
   onOpen: (t: EngineTx) => void;
@@ -454,6 +556,7 @@ export function ValidateGroup({
   const [pulse, fire] = usePulse();
   const ids = group.rows.map((r) => r.id);
   useLeave(phase, setPhase, () => onLeave(ids));
+  useComesBack(ids, leaving, setPhase, () => {});
   const shown = open || phase === "saved" || phase === "gone";
   const actionRef = useActionInReach(open);
   const n = group.rows.length;
@@ -461,6 +564,8 @@ export function ValidateGroup({
 
   async function confirm() {
     if (phase !== "idle") return;
+    // Confirming keeps the category; "Anular" puts the suggestion back.
+    const changes: FilingChange[] = group.rows.map((r) => ({ id: r.id, before: before(r), after_category_id: r.category_id }));
     setPhase("busy");
     setError(null);
     try {
@@ -472,11 +577,11 @@ export function ValidateGroup({
     }
     setPhase("saved");
     fire();
-    onSaved({ ids, message: `${plural(n, "movimento confirmado", "movimentos confirmados")} em ${name}.` });
+    onSaved({ ids, message: `${plural(n, "movimento confirmado", "movimentos confirmados")} em ${name}.`, changes });
   }
 
   return (
-    <Expand open={!(phase === "gone" || (leaving && phase !== "saved"))}>
+    <Expand appear={appear} open={!(phase === "gone" || (leaving && phase !== "saved"))}>
       <div className="border-b border-areia/70 dark:border-white/10">
         <GroupHead
           title={name}

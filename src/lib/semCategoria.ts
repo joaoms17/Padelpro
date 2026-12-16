@@ -32,8 +32,8 @@ export function semCategoriaBanner(n: number, cents: number, unknown: number): s
   const head = `${semCategoriaLabel(n)} (${formatEuros(cents)}).`;
   if (unknown <= 0) {
     return n === 1
-      ? `${head} Já conta nos totais (a app reconhece-o pela descrição) — categoriza-o para confirmar.`
-      : `${head} Já contam nos totais (a app reconhece-os pela descrição) — categoriza-os para confirmar.`;
+      ? `${head} Já conta nos totais (a app reconhece-o pela descrição). Categoriza-o para confirmar.`
+      : `${head} Já contam nos totais (a app reconhece-os pela descrição). Categoriza-os para confirmar.`;
   }
   const pending = unknown === 1 ? "enquanto não for categorizado" : "enquanto não forem categorizados";
   if (unknown >= n) return `${head} ${pending.charAt(0).toUpperCase()}${pending.slice(1)}, os totais estão incompletos.`;

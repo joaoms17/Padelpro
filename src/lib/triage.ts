@@ -1,5 +1,5 @@
 // Movimentos: grouping for fast categorization ("Por categorizar") and for
-// confirming what the app filed by itself ("Por validar"). Pure and testable.
+// confirming what the app filed by itself ("Por confirmar"). Pure and testable.
 import { isTransfer, memberCategory, plain, slotCategory, type SuggestCategoryRow, type SuggestMember } from "@shared/suggest";
 import { isUsableKeyword, normalizeMerchant, suggestRuleKeyword } from "@shared/categorize";
 import { formatCents } from "./format";
@@ -10,6 +10,8 @@ export interface TriageTx {
   booking_date: string;
   amount_cents: number;
   description_raw: string | null;
+  /** The bank's clean name of the shop, when it sends one. */
+  merchant_clean?: string | null;
 }
 
 export interface TriageGroup<T extends TriageTx = TriageTx> {
@@ -80,6 +82,11 @@ export function rowTitle(desc: string | null): string {
   return m ? titleCase(m) : (desc ?? "").trim();
 }
 
+/** A movement's name as the list shows it: the bank's clean name, else the shop or the person. */
+export function listName(t: Pick<TriageTx, "description_raw" | "merchant_clean">): string {
+  return t.merchant_clean || rowTitle(t.description_raw);
+}
+
 const newestFirst =<T extends TriageTx>(a: T, b: T) => (a.booking_date < b.booking_date ? 1 : a.booking_date > b.booking_date ? -1 : 0);
 
 /** The most common value (ties: the first one seen). */
@@ -144,6 +151,11 @@ export function groupUncategorized<T extends TriageTx>(rows: T[], suggest?: (t: 
     g.rows.sort(newestFirst);
     g.incoming = g.netCents > 0;
     if (suggest) g.suggestion = mostCommon(g.rows.map(suggest));
+    // The same name as the list when every movement has it ("Loja do Gato
+    // Preto", not the rule's first words); the shared words otherwise.
+    const listed = new Set(g.rows.map(listName));
+    const [only] = listed;
+    if (listed.size === 1 && only) g.label = only;
   }
   const byTotal = (a: TriageGroup<T>, b: TriageGroup<T>) => b.totalCents - a.totalCents || a.label.localeCompare(b.label, "pt");
   return [...out.filter((g) => g.rows.length >= 2).sort(byTotal), ...out.filter((g) => g.rows.length < 2).sort(byTotal)];
@@ -156,7 +168,7 @@ export interface CategoryRows<T extends TriageTx = TriageTx> {
   netCents: number;
 }
 
-/** Movements grouped by their (resolved) category, biggest first ("Por validar"). */
+/** Movements grouped by their (resolved) category, biggest first ("Por confirmar"). */
 export function groupByCategory<T extends TriageTx & { category_id: string | null }>(
   rows: T[],
   resolve: (id: string | null) => string | null = (id) => id,
