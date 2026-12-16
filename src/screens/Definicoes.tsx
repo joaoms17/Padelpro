@@ -1,48 +1,81 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
-import { PageHeader, SectionTitle } from "@/components/ui";
+import { daysUntil } from "@/data/bank";
+import { PageHeader } from "@/components/ui";
+import { Fold, Section, Segmented, Skeleton } from "@/components/kit";
+import { Expand, Swap } from "@/components/motion";
 import { ImportStatement } from "@/components/ImportStatement";
 import { supabase } from "@/lib/supabase";
 import { isPinSet, setPin, clearPin } from "@/auth/PinLock";
 import { getStoredTheme, applyTheme, type Theme } from "@/lib/theme";
 
-function Row({
+/** The small "go back to Definições" button at the top of each settings screen. */
+export function BackToSettings() {
+  return (
+    <Link
+      to="/definicoes"
+      aria-label="Voltar a Definições"
+      className="compact press -ml-2 inline-flex items-center h-10 min-w-10 px-2 rounded-full text-tinta/60 dark:text-creme/60 hover:bg-areia/50 dark:hover:bg-white/5"
+    >
+      <span className="w-6 h-6 flex items-center justify-center">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-5 h-5">
+          <path d="m15 6-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+      <span className="compact-label text-sm font-medium">Definições</span>
+    </Link>
+  );
+}
+
+/** The small chevron of a row that opens another screen. */
+function Next() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-4 h-4 shrink-0 text-tinta/30 dark:text-creme/30">
+      <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** One settings line: a title, a short hint, and a control or the way into a screen. */
+function Item({
   title,
   hint,
   right,
   to,
+  onClick,
 }: {
   title: string;
-  hint?: string;
-  right?: React.ReactNode;
+  hint?: ReactNode;
+  right?: ReactNode;
   to?: string;
+  onClick?: () => void;
 }) {
   const inner = (
     <>
-      <div className="min-w-0">
-        <div className="font-medium">{title}</div>
-        {hint && (
-          <div className="text-sm text-tinta/50 dark:text-creme/50">{hint}</div>
-        )}
-      </div>
-      <div className="shrink-0 flex items-center gap-2">
-        {right}
-        {to && <span className="text-tinta/30 dark:text-creme/30">›</span>}
-      </div>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{title}</span>
+        {hint && <span className="block text-sm text-tinta/50 dark:text-creme/50">{hint}</span>}
+      </span>
+      {right && <span className="shrink-0 flex items-center gap-2">{right}</span>}
+      {(to || onClick) && <Next />}
     </>
   );
-
-  const cls =
-    "flex items-center justify-between gap-3 py-3 border-b border-areia/50 dark:border-white/5 last:border-0";
-  return to ? (
-    <Link to={to} className={`${cls} active:opacity-60`}>
-      {inner}
-    </Link>
-  ) : (
-    <div className={cls}>{inner}</div>
-  );
+  const cls = "flex items-center gap-3 py-3.5 min-h-[3.5rem]";
+  if (to)
+    return (
+      <Link to={to} className={`${cls} press-row`}>
+        {inner}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" onClick={onClick} className={`${cls} press-row w-full text-left`}>
+        {inner}
+      </button>
+    );
+  return <div className={cls}>{inner}</div>;
 }
 
 /** "há 3 h" / "há 2 dias". */
@@ -54,6 +87,73 @@ function ago(iso: string | null): string {
   return `há ${Math.round(h / 24)} dias`;
 }
 
+type BankRow = { last_sync_at: string | null; valid_until: string | null; status: string };
+
+/** The state of the bank connection: the one thing that matters on this screen. */
+function BankState({ bank }: { bank: BankRow | null | undefined }) {
+  if (bank === undefined) {
+    return (
+      <div className="py-4 space-y-2.5 skeleton-wait" role="status" aria-label="A carregar">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-4 w-64" />
+      </div>
+    );
+  }
+  const days = daysUntil(bank?.valid_until ?? null);
+  const expired = days != null && days < 0;
+  const soon = days != null && days >= 0 && days <= 14;
+  const active = bank?.status === "active" && !expired;
+  const until = bank?.valid_until
+    ? new Date(bank.valid_until).toLocaleDateString("pt-PT", { day: "numeric", month: "long" })
+    : null;
+
+  const headline = !bank
+    ? "Banco por ligar"
+    : expired
+      ? "A ligação ao banco expirou"
+      : active
+        ? "Santander ligado"
+        : "Ligação ao banco inativa";
+  const tone = expired ? "text-terracota" : "";
+  const lines: { text: string; tone?: string }[] = !bank
+    ? [{ text: "Liga o Santander para os movimentos entrarem sozinhos." }]
+    : [
+        { text: `Atualizado ${ago(bank.last_sync_at)}.` },
+        ...(until
+          ? [
+              {
+                text: expired
+                  ? `Deixou de valer a ${until}. Renova para voltar a sincronizar.`
+                  : soon
+                    ? `A ligação vale até ${until}, faltam ${days} dias. Renova quando puderes.`
+                    : `A ligação vale até ${until}.`,
+                tone: expired ? "text-terracota" : soon ? "text-amber-700 dark:text-amber-300" : undefined,
+              },
+            ]
+          : []),
+      ];
+
+  return (
+    <Link to="/ligar-banco" className="press-row flex items-center gap-3 py-4">
+      <span className="min-w-0 flex-1">
+        <span className={`block text-2xl font-display leading-tight ${tone}`}>{headline}</span>
+        {lines.map((l) => (
+          <span key={l.text} className={`block text-[0.9375rem] mt-1 ${l.tone ?? "text-tinta/60 dark:text-creme/60"}`}>
+            {l.text}
+          </span>
+        ))}
+      </span>
+      <Next />
+    </Link>
+  );
+}
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "light", label: "Claro" },
+  { value: "dark", label: "Escuro" },
+  { value: "system", label: "Auto" },
+];
+
 export function Definicoes() {
   const { member, signOut } = useAuth();
   const { householdId } = useHousehold();
@@ -61,7 +161,8 @@ export function Definicoes() {
   const [pinOn, setPinOn] = useState(isPinSet());
   const [pinEntry, setPinEntry] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [bank, setBank] = useState<{ last_sync_at: string | null; valid_until: string | null } | null>(null);
+  // undefined while loading, null when there is no connection.
+  const [bank, setBank] = useState<BankRow | null | undefined>(undefined);
 
   useEffect(() => {
     if (!householdId) return;
@@ -70,7 +171,7 @@ export function Definicoes() {
       .select("last_sync_at, valid_until, status")
       .eq("household_id", householdId)
       .then(({ data }) => {
-        const rows = (data ?? []) as { last_sync_at: string | null; valid_until: string | null; status: string }[];
+        const rows = (data ?? []) as BankRow[];
         setBank(rows.find((r) => r.status === "active") ?? rows[0] ?? null);
       });
   }, [householdId]);
@@ -88,111 +189,111 @@ export function Definicoes() {
     }
   }
 
-  const until = bank?.valid_until ? new Date(bank.valid_until).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : null;
+  const divided = "divide-y divide-areia/70 dark:divide-white/10";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <PageHeader title="Definições" subtitle={member ? `Sessão de ${member.display_name}` : undefined} />
 
-      <section className="card p-5">
-        <SectionTitle>Banco</SectionTitle>
-        <Row
-          title="Santander"
-          hint={bank ? `Atualizado ${ago(bank.last_sync_at)}${until ? ` · ligação válida até ${until}` : ""}` : "Por ligar"}
-          to="/ligar-banco"
-        />
-      </section>
+      <div className="border-y border-areia/70 dark:border-white/10 -mt-2">
+        <BankState bank={bank} />
+      </div>
 
-      <section className="card p-5">
-        <SectionTitle>Categorias</SectionTitle>
-        <Row title="Categorias" hint="Criar, renomear, ordenar, juntar" to="/categorias" />
-        <Row title="Regras" hint="O que cada regra categoriza sozinha" to="/regras" />
-      </section>
+      <Section title="Categorias e avisos">
+        <div className={`${divided} border-t border-areia/70 dark:border-white/10`}>
+          <Item title="Categorias" hint="Criar, mudar o nome, ordenar e juntar" to="/categorias" />
+          <Item title="Regras" hint="Para onde cada regra manda os movimentos" to="/regras" />
+          <Item title="Notificações" hint="O que cada um recebe no telemóvel" to="/notificacoes" />
+        </div>
+      </Section>
 
-      <section className="card p-5">
-        <SectionTitle>Avisos</SectionTitle>
-        <Row title="Notificações" hint="O que cada um recebe no telemóvel" to="/notificacoes" />
-      </section>
+      <Section title="Aparência e PIN">
+        <div className={`${divided} border-t border-areia/70 dark:border-white/10`}>
+          <Item
+            title="Tema"
+            right={<Segmented label="Tema" options={THEMES} value={theme} onChange={chooseTheme} />}
+          />
 
-      <section className="card p-5">
-        <SectionTitle>Aparência e PIN</SectionTitle>
-
-        <Row
-          title="Tema"
-          hint="Claro, escuro ou automático"
-          right={
-            <div className="flex rounded-full border border-areia dark:border-white/10 overflow-hidden text-sm">
-              {(["light", "dark", "system"] as Theme[]).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => chooseTheme(t)}
-                  className={`px-3 py-1.5 ${
-                    theme === t
-                      ? "bg-terracota text-creme dark:text-tinta"
-                      : "text-tinta/60 dark:text-creme/60"
-                  }`}
-                >
-                  {t === "light" ? "Claro" : t === "dark" ? "Escuro" : "Auto"}
-                </button>
-              ))}
-            </div>
-          }
-        />
-
-        <Row
-          title="Bloqueio por PIN"
-          hint={pinOn ? "Ativo" : "Desligado"}
-          right={
-            pinOn ? (
-              <button
-                className="text-sm text-terracota"
-                onClick={() => {
-                  clearPin();
-                  setPinOn(false);
+          <div>
+            <Item
+              title="Bloqueio por PIN"
+              hint={
+                <Swap id={pinOn}>
+                  <span className={pinOn ? "text-petroleo" : undefined}>
+                    {pinOn ? "Pede o PIN ao abrir a app" : "Desligado"}
+                  </span>
+                </Swap>
+              }
+              right={
+                pinOn ? (
+                  <button
+                    type="button"
+                    className="press rounded-full px-3 h-10 text-sm font-medium text-terracota"
+                    onClick={() => {
+                      clearPin();
+                      setPinOn(false);
+                    }}
+                  >
+                    Remover
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={pinEntry !== null}
+                    className="press rounded-full px-3 h-10 text-sm font-medium text-petroleo"
+                    onClick={() => setPinEntry(pinEntry === null ? "" : null)}
+                  >
+                    <Swap id={pinEntry === null}>{pinEntry === null ? "Definir" : "Cancelar"}</Swap>
+                  </button>
+                )
+              }
+            />
+            <Expand open={!pinOn && pinEntry !== null}>
+              <form
+                className="flex items-center gap-3 pb-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void savePin();
                 }}
               >
-                Remover
-              </button>
-            ) : pinEntry === null ? (
-              <button className="text-sm text-petroleo" onClick={() => setPinEntry("")}>
-                Definir
-              </button>
-            ) : (
-              <span className="flex items-center gap-2">
                 <input
                   inputMode="numeric"
                   maxLength={4}
                   autoFocus
-                  className="input w-20 py-1.5 text-center tracking-widest"
-                  value={pinEntry}
+                  aria-label="Novo PIN de 4 algarismos"
+                  placeholder="4 algarismos"
+                  className="input w-40 text-center tracking-[0.4em]"
+                  value={pinEntry ?? ""}
                   onChange={(e) => setPinEntry(e.target.value.replace(/\D/g, ""))}
                 />
-                <button className="text-sm text-petroleo" onClick={savePin}>
-                  OK
+                <button className="btn-primary flex-1 min-h-12" disabled={!/^\d{4}$/.test(pinEntry ?? "")}>
+                  Guardar PIN
                 </button>
-              </span>
-            )
-          }
-        />
-      </section>
+              </form>
+            </Expand>
+          </div>
+        </div>
+      </Section>
 
-      <section className="card p-5">
-        <SectionTitle>Avançado</SectionTitle>
-        <button className="w-full text-left" onClick={() => setImporting(true)}>
-          <Row title="Importar extratos antigos" hint="CSV/XLSX do Santander, para meses antes da ligação" />
-        </button>
-        <Row title="Atalho Apple Pay" hint="Registar compras no momento (iPhone)" to="/apple-pay" />
-      </section>
+      <Fold title="Avançado" sub="Extratos antigos e atalho Apple Pay">
+        <div className={`${divided} -mt-2`}>
+          <Item
+            title="Importar extratos antigos"
+            hint="CSV ou XLSX do Santander, para os meses antes da ligação"
+            onClick={() => setImporting(true)}
+          />
+          <Item title="Atalho Apple Pay" hint="Registar compras no momento, no iPhone" to="/apple-pay" />
+        </div>
+      </Fold>
 
       <ImportStatement open={importing} onClose={() => setImporting(false)} onDone={() => setImporting(false)} />
 
-      <button className="btn-ghost w-full" onClick={() => signOut()}>
-        Terminar sessão
-      </button>
-
-      <p className="text-center text-xs text-tinta/40 dark:text-creme/40">
-        Contas a Dois · v0.2.0
-      </p>
+      <div className="space-y-4 pt-2">
+        <button className="btn-ghost w-full min-h-12" onClick={() => signOut()}>
+          Terminar sessão
+        </button>
+        <p className="text-center text-xs text-tinta/40 dark:text-creme/40">Contas a Dois, versão 0.2.0</p>
+      </div>
     </div>
   );
 }

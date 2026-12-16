@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader, EmptyState } from "@/components/ui";
+import { Skeleton } from "@/components/kit";
+import { Expand, PlusX, Swap } from "@/components/motion";
+import { useToast } from "@/components/Toast";
 import { Sheet } from "@/components/Sheet";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { BackToSettings } from "@/screens/Definicoes";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
 import {
   applyKeywordToPast,
+  createRule,
   deleteRule,
   learnKeywordRule,
   listRules,
@@ -31,28 +35,42 @@ const MATCH_LABEL: Record<Rule["match_type"], string> = {
 
 const isKeywordRule = (r: Rule) => r.field === "merchant" && r.match_type === "contains";
 
+const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+/** Opens in place when it is new on screen (a rule just made or brought back); closes when it leaves. */
+function Arrive({ isNew, open = true, children }: { isNew: boolean; open?: boolean; children: ReactNode }) {
+  const [appear] = useState(isNew);
+  return (
+    <Expand open={open} appear={appear}>
+      {children}
+    </Expand>
+  );
+}
+
 export function Regras() {
-  const navigate = useNavigate();
   const { session } = useAuth();
   const { householdId, categories, categoriesById, groupLabels } = useHousehold();
+  const toast = useToast();
   const [rules, setRules] = useState<Rule[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Rule | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Rules on their way out (deleted, the row closing).
+  const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
+  const [flash, setFlash] = useState<string | null>(null);
 
+  const [adding, setAdding] = useState(false);
   const [pattern, setPattern] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!householdId) return;
-    setLoading(true);
     try {
       setRules(await listRules(householdId));
     } finally {
-      setLoading(false);
+      setLoaded(true);
     }
   }, [householdId]);
 
@@ -60,15 +78,36 @@ export function Regras() {
     void load();
   }, [load]);
 
+  // Rules that were not on screen before open in place when they arrive.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (loaded) seen.current = new Set(rules.map((r) => r.id));
+  }, [rules, loaded]);
+  const isNew = (id: string) => seen.current != null && !seen.current.has(id);
+
+  // The categories as they are now, for an "Anular" tapped a few seconds later.
+  const cats = useRef(categoriesById);
+  cats.current = categoriesById;
+
+  // A short pulse on the rule that was just saved.
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 450);
+    return () => clearTimeout(t);
+  }, [flash]);
+  const pulse = (id: string) => {
+    setFlash(null);
+    requestAnimationFrame(() => requestAnimationFrame(() => setFlash(id)));
+  };
+
   /** Run a change and reload; true if it worked (the error is shown otherwise). */
   async function act(fn: () => Promise<string | void>): Promise<boolean> {
     setBusy(true);
     setError(null);
-    setMsg(null);
     try {
       const m = await fn();
-      if (m) setMsg(m);
       await load();
+      if (m) toast({ message: m });
       return true;
     } catch (e) {
       setError(errorMessage(e));
@@ -95,8 +134,64 @@ export function Regras() {
       });
       setPattern("");
       setCategoryId(null);
-      return `Regra criada · ${n} movimento${n === 1 ? "" : "s"} categorizado${n === 1 ? "" : "s"}.`;
+      return `Regra criada. ${n} movimento${n === 1 ? "" : "s"} categorizado${n === 1 ? "" : "s"}.`;
     });
+  }
+
+  const unmark = (id: string) =>
+    setLeaving((s) => {
+      const n = new Set(s);
+      n.delete(id);
+      return n;
+    });
+
+  /**
+   * Delete a rule with a way back: the row closes, the rule is deleted, and
+   * "Anular" creates the very same rule again (same text, field, kind,
+   * category, priority and author), so it lands in the same place. Nothing
+   * else points at a rule, so only its id is new.
+   */
+  async function removeWithUndo(r: Rule) {
+    setError(null);
+    const gone = deleteRule(r.id).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    // The sheet slides away first, then the row closes.
+    await wait(180);
+    setLeaving((s) => new Set(s).add(r.id));
+    const [failed] = await Promise.all([gone, wait(300)]);
+    if (failed) {
+      unmark(r.id);
+      setError(errorMessage(failed));
+      return;
+    }
+    setRules((rs) => rs.filter((x) => x.id !== r.id));
+    unmark(r.id);
+    toast({ message: "Regra apagada", action: { label: "Anular", onClick: () => void restore(r) } });
+  }
+
+  async function restore(r: Rule) {
+    setError(null);
+    // Its category was removed meanwhile: it would come back somewhere else.
+    if (!cats.current.has(r.category_id)) {
+      setError("A categoria desta regra foi removida entretanto, por isso a regra não voltou.");
+      return;
+    }
+    try {
+      await createRule({
+        householdId: r.household_id,
+        field: r.field,
+        matchType: r.match_type,
+        pattern: r.pattern,
+        categoryId: r.category_id,
+        priority: r.priority,
+        createdBy: r.created_by,
+      });
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }
 
   // Rules grouped by their category, in the same order as the category picker.
@@ -114,99 +209,141 @@ export function Regras() {
     );
     const byCat = new Map<string, Rule[]>();
     for (const r of visible) byCat.set(r.category_id, [...(byCat.get(r.category_id) ?? []), r]);
-    return [...byCat.entries()].sort(
-      ([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9),
-    );
+    return [...byCat.entries()].sort(([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
   }, [rules, query, categories, categoriesById]);
 
-  return (
-    <div className="space-y-5">
-      <button
-        className="text-sm text-tinta/50 dark:text-creme/50"
-        onClick={() => navigate("/definicoes")}
-      >
-        ‹ Definições
-      </button>
-      <PageHeader
-        title="Regras"
-        subtitle="O que cada regra põe em que categoria. Toca numa regra para a mudar."
-      />
+  const canAdd = !busy && isUsableKeyword(pattern) && !!categoryId;
 
-      <div className="card p-5 space-y-3">
-        <div className="font-medium text-sm">Nova regra</div>
-        <input
-          className="input"
-          placeholder="Se a descrição contém… (ex: amazon)"
-          value={pattern}
-          onChange={(e) => setPattern(e.target.value)}
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <BackToSettings />
+        <PageHeader
+          title="Regras"
+          subtitle="Para que categoria vai cada movimento, pelo texto da descrição. Toca numa regra para a mudar."
         />
-        <CategoryPicker value={categoryId} allowNone={false} onChange={setCategoryId} />
-        <button
-          className="btn-primary w-full"
-          disabled={busy || !isUsableKeyword(pattern) || !categoryId}
-          onClick={add}
-        >
-          Criar e aplicar aos movimentos
-        </button>
-        {pattern && !isUsableKeyword(pattern) && (
-          <p className="text-xs text-tinta/50 dark:text-creme/50">Pelo menos 3 letras, sem códigos.</p>
-        )}
       </div>
 
-      {msg && <p className="text-sm text-petroleo">{msg}</p>}
+      <div className="border-y border-areia/70 dark:border-white/10">
+        <button
+          type="button"
+          aria-expanded={adding}
+          className="press-row w-full flex items-center gap-2 py-3.5 text-left font-medium text-petroleo"
+          onClick={() => setAdding((a) => !a)}
+        >
+          <PlusX open={adding} />
+          <Swap id={adding}>{adding ? "Fechar" : "Nova regra"}</Swap>
+        </button>
+        <Expand open={adding}>
+          <form
+            className="space-y-3 pb-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (canAdd) void add();
+            }}
+          >
+            <div>
+              <label className="label" htmlFor="new-rule-pattern">Quando a descrição contém</label>
+              <input
+                id="new-rule-pattern"
+                className="input"
+                placeholder="Por exemplo: amazon"
+                value={pattern}
+                onChange={(e) => setPattern(e.target.value)}
+              />
+              {pattern && !isUsableKeyword(pattern) && (
+                <p className="text-xs text-tinta/50 dark:text-creme/50 mt-1">Pelo menos 3 letras, sem códigos.</p>
+              )}
+            </div>
+            <div>
+              <label className="label" htmlFor="new-rule-cat">Vai para a categoria</label>
+              <CategoryPicker id="new-rule-cat" value={categoryId} allowNone={false} onChange={setCategoryId} />
+            </div>
+            <button className="btn-primary w-full min-h-12" disabled={!canAdd}>
+              Criar e aplicar aos movimentos
+            </button>
+          </form>
+        </Expand>
+      </div>
+
       {error && !editing && <p className="text-sm text-terracota">{error}</p>}
 
       {rules.length > 0 && (
         <input
           className="input"
+          type="search"
+          aria-label="Procurar regra ou categoria"
           placeholder="Procurar regra ou categoria…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       )}
 
-      {loading ? (
-        <div className="py-6 text-center text-tinta/50 dark:text-creme/50">A carregar…</div>
+      {!loaded ? (
+        <div className="space-y-6 skeleton-wait" role="status" aria-label="A carregar">
+          {[0, 1].map((g) => (
+            <div key={g} className="space-y-3">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-4 w-36" />
+            </div>
+          ))}
+        </div>
       ) : rules.length === 0 ? (
         <EmptyState
-          title="Sem regras"
+          title="Ainda não há regras"
           hint="Cria uma aqui ou usa «Aplicar sempre» ao categorizar um movimento."
         />
       ) : groups.length === 0 ? (
-        <p className="text-sm text-tinta/50 dark:text-creme/50 text-center">Nada encontrado.</p>
+        <p className="text-sm text-tinta/50 dark:text-creme/50 text-center py-6">
+          Nenhuma regra tem esse texto ou essa categoria.
+        </p>
       ) : (
-        groups.map(([catId, list]) => {
-          const cat = categoriesById.get(catId);
-          return (
-            <section key={catId}>
-              <h2 className="text-sm font-semibold text-tinta/60 dark:text-creme/60 mb-2">
-                {cat?.name ?? "Categoria removida"}
-                {cat && (
-                  <span className="font-normal text-tinta/40 dark:text-creme/40"> · {groupLabels[cat.grp]}</span>
-                )}
-              </h2>
-              <div className="card divide-y divide-areia/50 dark:divide-white/5">
-                {list.map((r) => (
-                  <button
-                    key={r.id}
-                    className="w-full text-left px-4 py-3 text-sm flex items-center justify-between gap-3"
-                    onClick={() => edit(r)}
-                  >
-                    <span className="min-w-0 truncate">
-                      {!isKeywordRule(r) && (
-                        <span className="text-tinta/50 dark:text-creme/50">
-                          {FIELD_LABEL[r.field]} {MATCH_LABEL[r.match_type]}{" "}
-                        </span>
-                      )}
-                      «{r.pattern}»
-                    </span>
-                    <span className="text-xs text-petroleo shrink-0">Editar</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          );
-        })
+        <div className="space-y-1">
+          {groups.map(([catId, list]) => {
+            const cat = categoriesById.get(catId);
+            const allLeaving = list.every((r) => leaving.has(r.id));
+            const groupNew = list.every((r) => isNew(r.id));
+            return (
+              <Arrive key={catId} isNew={groupNew} open={!allLeaving}>
+                <section className="pt-4">
+                  <h2 className="flex items-baseline gap-2 text-base font-display font-semibold">
+                    <span>{cat?.name ?? "Categoria removida"}</span>
+                    {cat && (
+                      <span className="font-sans font-normal text-sm text-tinta/40 dark:text-creme/40">
+                        {groupLabels[cat.grp]}
+                      </span>
+                    )}
+                  </h2>
+                  <ul className="mt-1 border-t border-areia/70 dark:border-white/10">
+                    {list.map((r) => (
+                      <li key={r.id}>
+                        <Arrive isNew={!groupNew && isNew(r.id)} open={!leaving.has(r.id)}>
+                          <button
+                            type="button"
+                            className={`press-row w-full text-left py-3 flex items-center gap-3 border-b border-areia/70 dark:border-white/10 ${
+                              flash === r.id ? "pulse-once" : ""
+                            }`}
+                            onClick={() => edit(r)}
+                          >
+                            <span className="min-w-0 truncate">
+                              {!isKeywordRule(r) && (
+                                <span className="text-tinta/50 dark:text-creme/50">
+                                  {FIELD_LABEL[r.field]} {MATCH_LABEL[r.match_type]}{" "}
+                                </span>
+                              )}
+                              «{r.pattern}»
+                            </span>
+                          </button>
+                        </Arrive>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </Arrive>
+            );
+          })}
+        </div>
       )}
 
       <EditRule
@@ -214,8 +351,8 @@ export function Regras() {
         busy={busy}
         error={error}
         onClose={() => edit(null)}
-        onSave={(r, patch) =>
-          act(async () => {
+        onSave={async (r, patch) => {
+          const ok = await act(async () => {
             const reapply = patch.reapply && !!householdId && isKeywordRule(r);
             await updateRule(r, { ...patch, toTop: reapply });
             if (reapply) {
@@ -224,11 +361,17 @@ export function Regras() {
                 patch.pattern != null ? normalizeKeyword(patch.pattern) : r.pattern,
                 patch.categoryId ?? r.category_id,
               );
-              return `Regra guardada · ${n} movimento${n === 1 ? "" : "s"} atualizado${n === 1 ? "" : "s"}.`;
+              return `Regra guardada. ${n} movimento${n === 1 ? "" : "s"} atualizado${n === 1 ? "" : "s"}.`;
             }
             return "Regra guardada.";
-          })
-        }
+          });
+          if (ok) pulse(r.id);
+          return ok;
+        }}
+        onDeleteWithUndo={(r) => {
+          edit(null);
+          void removeWithUndo(r);
+        }}
         onDelete={(r) =>
           act(async () => {
             await deleteRule(r.id);
@@ -247,6 +390,7 @@ function EditRule({
   onClose,
   onSave,
   onDelete,
+  onDeleteWithUndo,
 }: {
   rule: Rule | null;
   busy: boolean;
@@ -254,43 +398,48 @@ function EditRule({
   onClose: () => void;
   onSave: (r: Rule, patch: { pattern?: string; categoryId?: string; reapply: boolean }) => Promise<boolean>;
   onDelete: (r: Rule) => Promise<boolean>;
+  onDeleteWithUndo: (r: Rule) => void;
 }) {
   const { categoriesById } = useHousehold();
   const [pattern, setPattern] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [reapply, setReapply] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The sheet keeps the last rule while it slides away.
+  const [shown, setShown] = useState<Rule | null>(rule);
 
   useEffect(() => {
-    setPattern(rule?.pattern ?? "");
+    if (!rule) return;
+    setShown(rule);
+    setPattern(rule.pattern);
     // A rule whose category was removed must get a new one chosen.
-    setCategoryId(rule && categoriesById.has(rule.category_id) ? rule.category_id : null);
+    setCategoryId(categoriesById.has(rule.category_id) ? rule.category_id : null);
     setReapply(true);
     setConfirmDelete(false);
     // Reset only when another rule opens, not on a background category reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rule]);
 
-  if (!rule) return null;
-  const keyword = isKeywordRule(rule);
-  const patternChanged = pattern !== rule.pattern;
+  const r = rule ?? shown;
+  if (!r) return null;
+  const keyword = isKeywordRule(r);
+  const patternChanged = pattern !== r.pattern;
   // Only a changed text is checked: an old rule that is fine as it is stays editable.
   const valid = !patternChanged || (keyword ? isUsableKeyword(pattern) : !!pattern.trim());
-  const categoryChanged = !!categoryId && categoryId !== rule.category_id;
+  const categoryChanged = !!categoryId && categoryId !== r.category_id;
   const canReapply = keyword && reapply;
+  // Deleting can be undone only when the rule can come back exactly as it is:
+  // a rule whose category was removed would come back under another one.
+  const undoable = categoriesById.has(r.category_id);
 
   return (
     <Sheet open={!!rule} onClose={onClose} title="Regra">
       <div className="space-y-4">
         <div>
           <label className="label" htmlFor="rule-pattern">
-            {keyword ? "Quando a descrição contém" : `${FIELD_LABEL[rule.field]} ${MATCH_LABEL[rule.match_type]}`}
+            {keyword ? "Quando a descrição contém" : `${FIELD_LABEL[r.field]} ${MATCH_LABEL[r.match_type]}`}
           </label>
-          <input
-            id="rule-pattern"
-            className="input"
-            value={pattern}
-            onChange={(e) => setPattern(e.target.value)}
-          />
+          <input id="rule-pattern" className="input" value={pattern} onChange={(e) => setPattern(e.target.value)} />
           {!valid && (
             <p className="text-xs text-terracota mt-1">
               {keyword ? "Pelo menos 3 letras, sem códigos." : "Não pode ficar vazia."}
@@ -300,25 +449,28 @@ function EditRule({
         <div>
           <label className="label" htmlFor="rule-cat">Vai para a categoria</label>
           <CategoryPicker id="rule-cat" value={categoryId} allowNone={false} onChange={setCategoryId} />
-          {!categoriesById.has(rule.category_id) && (
-            <p className="text-xs text-terracota mt-1">A categoria desta regra foi removida — escolhe outra.</p>
+          {!categoriesById.has(r.category_id) && (
+            <p className="text-xs text-terracota mt-1">A categoria desta regra foi removida. Escolhe outra.</p>
           )}
         </div>
         {keyword && (
-          <label className="flex items-center gap-2 text-sm text-tinta/70 dark:text-creme/70">
+          <label className="flex items-start gap-3 py-1 text-sm text-tinta/70 dark:text-creme/70">
             <input
               type="checkbox"
-              className="w-4 h-4 accent-terracota"
+              className="mt-0.5 w-5 h-5 shrink-0 accent-terracota"
               checked={reapply}
               onChange={(e) => setReapply(e.target.checked)}
             />
-            Aplicar também aos movimentos que já existem — e passa a ter prioridade sobre as outras regras
+            <span>
+              Aplicar também aos movimentos que já existem. A regra passa a ter prioridade sobre as outras.
+            </span>
           </label>
         )}
         <button
-          className="btn-primary w-full"
-          disabled={busy || !valid || !categoryId || (!patternChanged && !categoryChanged && !canReapply)}
+          className="btn-primary w-full min-h-12"
+          disabled={busy || !rule || !valid || !categoryId || (!patternChanged && !categoryChanged && !canReapply)}
           onClick={async () => {
+            if (!rule) return;
             const ok = await onSave(rule, {
               pattern: patternChanged ? pattern : undefined,
               categoryId: categoryChanged ? categoryId! : undefined,
@@ -332,21 +484,49 @@ function EditRule({
 
         {error && <p className="text-sm text-terracota">{error}</p>}
 
-        <div className="pt-2 border-t border-areia/50 dark:border-white/5">
-          {!confirmDelete ? (
-            <button className="text-sm text-terracota" onClick={() => setConfirmDelete(true)}>
-              Apagar regra…
-            </button>
+        <div className="pt-3 border-t border-areia/70 dark:border-white/10 space-y-2">
+          {undoable ? (
+            <>
+              <button
+                type="button"
+                className="press -ml-3 rounded-full px-3 h-10 text-sm font-medium text-terracota"
+                disabled={busy || !rule}
+                onClick={() => rule && onDeleteWithUndo(rule)}
+              >
+                Apagar regra
+              </button>
+              <p className="text-xs text-tinta/50 dark:text-creme/50">
+                Os movimentos já categorizados ficam como estão. Podes anular logo a seguir.
+              </p>
+            </>
           ) : (
-            <button
-              className="btn-ghost w-full text-terracota"
-              disabled={busy}
-              onClick={async () => {
-                if (await onDelete(rule)) onClose();
-              }}
-            >
-              Confirmar: apagar esta regra
-            </button>
+            <>
+              <button
+                type="button"
+                aria-expanded={confirmDelete}
+                className="press -ml-3 rounded-full px-3 h-10 text-sm font-medium text-terracota"
+                onClick={() => setConfirmDelete((c) => !c)}
+              >
+                Apagar regra…
+              </button>
+              <Expand open={confirmDelete}>
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs text-tinta/50 dark:text-creme/50">
+                    A categoria desta regra já foi removida, por isso apagar não se pode anular. Os movimentos já
+                    categorizados ficam como estão.
+                  </p>
+                  <button
+                    className="btn-ghost w-full min-h-12 text-terracota"
+                    disabled={busy || !rule}
+                    onClick={async () => {
+                      if (rule && (await onDelete(rule))) onClose();
+                    }}
+                  >
+                    Confirmar: apagar esta regra
+                  </button>
+                </div>
+              </Expand>
+            </>
           )}
         </div>
       </div>

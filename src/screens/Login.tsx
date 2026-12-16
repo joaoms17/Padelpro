@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/auth/AuthProvider";
+import { Swap } from "@/components/motion";
 import { errorMessage } from "@/lib/errors";
 
 export function Login() {
@@ -40,8 +41,8 @@ export function Login() {
         </div>
 
         {!configured && (
-          <div className="card p-4 text-sm border-terracota/30 bg-terracota/5">
-            <p className="font-medium text-terracota">Supabase por configurar</p>
+          <div className="text-sm">
+            <p className="font-medium text-amber-700 dark:text-amber-300">Supabase por configurar</p>
             <p className="text-tinta/60 dark:text-creme/60 mt-1">
               Define <code>VITE_SUPABASE_URL</code> e{" "}
               <code>VITE_SUPABASE_ANON_KEY</code> no <code>.env</code> (ver README).
@@ -80,15 +81,18 @@ export function Login() {
 
           {error && <p className="text-sm text-terracota">{error}</p>}
 
-          <button className="btn-primary w-full" disabled={busy}>
-            {busy ? "…" : mode === "up" ? "Criar conta" : "Entrar"}
+          <button className="btn-primary w-full min-h-12" disabled={busy}>
+            <Swap id={`${mode}-${busy}`}>
+              {busy ? (mode === "up" ? "A criar a conta…" : "A entrar…") : mode === "up" ? "Criar conta" : "Entrar"}
+            </Swap>
           </button>
         </form>
 
         <p className="text-center text-sm text-tinta/60 dark:text-creme/60">
           {mode === "in" ? "Primeira vez?" : "Já têm conta?"}{" "}
           <button
-            className="text-petroleo font-medium"
+            type="button"
+            className="press inline-flex items-center min-h-10 px-1 text-petroleo font-medium"
             onClick={() => {
               setMode(mode === "in" ? "up" : "in");
               setError(null);
@@ -98,8 +102,8 @@ export function Login() {
           </button>
         </p>
 
-        <p className="text-center text-xs text-tinta/40 dark:text-creme/40">
-          Entras uma vez — a app guarda a sessão.
+        <p className="text-center text-xs text-tinta/50 dark:text-creme/50">
+          Entras uma vez e a app guarda a sessão.
         </p>
       </div>
     </div>
@@ -109,7 +113,7 @@ export function Login() {
 function messageFor(err: unknown): string {
   const m = errorMessage(err);
   if (/Invalid login credentials/i.test(m)) return "Email ou password errados.";
-  if (/already registered|already exists/i.test(m)) return "Este email já tem conta — entra em vez de criar.";
+  if (/already registered|already exists/i.test(m)) return "Este email já tem conta. Entra em vez de criar.";
   if (/rate/i.test(m)) return "Demasiadas tentativas. Tenta daqui a pouco.";
   return m || "Ocorreu um erro.";
 }

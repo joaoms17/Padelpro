@@ -14,43 +14,46 @@ import { LigarBanco, LigarBancoCallback } from "@/screens/LigarBanco";
 import { ApplePay } from "@/screens/ApplePay";
 import { Notificacoes } from "@/screens/Notificacoes";
 import { Definicoes } from "@/screens/Definicoes";
+/**
+ * The short wait while the session is checked: a small spinner that only
+ * shows if it takes longer than a moment, so a fast start shows nothing.
+ */
+function Waiting() {
+  return (
+    <div className="min-h-full flex items-center justify-center" role="status" aria-label="A carregar">
+      <div className="skeleton-wait">
+        <div className="h-7 w-7 rounded-full border-2 border-areia border-t-terracota animate-spin" />
+      </div>
+    </div>
+  );
+}
+
 function Gate() {
   const { loading, session, member, memberError, signOut } = useAuth();
 
-  if (loading) {
-    return (
-      <div className="min-h-full flex items-center justify-center">
-        <div className="h-8 w-8 rounded-full border-2 border-areia border-t-terracota animate-spin" />
-      </div>
-    );
-  }
+  if (loading) return <Waiting />;
 
   if (!session) return <Login />;
 
   // This app is for exactly two people. A third sign-in can't become a member.
   if (memberError) {
     return (
-      <div className="min-h-full flex flex-col items-center justify-center gap-4 px-8 text-center">
-        <div className="text-4xl">🔒</div>
-        <div className="space-y-1">
-          <h1 className="text-xl font-display">Esta app é só para dois</h1>
-          <p className="text-sm text-tinta/60 dark:text-creme/60">
-            O agregado já está completo (João e Joana).
+      <div className="min-h-full flex flex-col justify-center gap-8 px-6 py-12 max-w-sm mx-auto">
+        <div className="space-y-2">
+          <h1 className="text-3xl font-display">Esta app é só para dois</h1>
+          <p className="text-tinta/60 dark:text-creme/60">
+            O agregado já está completo, com o João e a Joana. Esta conta não pode entrar.
           </p>
         </div>
-        <button className="btn-ghost" onClick={() => signOut()}>Terminar sessão</button>
+        <button className="btn-primary w-full min-h-12" onClick={() => signOut()}>
+          Terminar sessão
+        </button>
       </div>
     );
   }
 
   // Signed in but the member row is still being created.
-  if (!member) {
-    return (
-      <div className="min-h-full flex items-center justify-center">
-        <div className="h-8 w-8 rounded-full border-2 border-areia border-t-terracota animate-spin" />
-      </div>
-    );
-  }
+  if (!member) return <Waiting />;
 
   return (
     <PinLock>
