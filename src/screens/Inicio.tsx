@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useHousehold } from "@/data/household";
 import { useEngineData, type EngineData } from "@/data/engine";
@@ -32,7 +32,7 @@ import { formatEuros, monthDay, monthName, monthTitle } from "@/lib/format";
 import { Eur, Loading, Ring, Row, Section } from "@/components/kit";
 import { Chevron, Expand, Swap, useFlip } from "@/components/motion";
 import { catIcon } from "@/lib/catIcon";
-import { EmDia, Meter, Saldo, Voces } from "@/components/Resumo";
+import { EmDia, InlineSkeleton, Meter, Saldo, Voces } from "@/components/Resumo";
 import { balanceSeries, salaryStatus, vocesSeries } from "@/lib/resumo";
 import { ForecastCard } from "@/components/ForecastCard";
 
@@ -42,27 +42,62 @@ const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
 const AMBER = "text-amber-800 dark:text-amber-300";
 const LINK = "font-semibold text-petroleo dark:text-petroleo";
+/**
+ * A text link inside a sentence (text-sm): a 40 px tap target that doesn't
+ * make its line taller.
+ */
+const INLINE_LINK = `-my-2.5 inline-flex min-h-10 items-center ${LINK}`;
 /** The hairline between the blocks of the page and between rows. */
 const LINE = "border-t border-areia/70 dark:border-white/10";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * True once a load has lasted long enough for the loading skeleton to show
+ * (it waits 150 ms), so what replaces it may be revealed; a fast load just
+ * shows the screen.
+ */
+function useSkeletonShown(loading: boolean): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const t = setTimeout(() => setShown(true), 150);
+    return () => clearTimeout(t);
+  }, [loading]);
+  return shown;
+}
+
 /** Este mês: preparing the plan until December, then controlling the month. */
 export function Inicio() {
   const { householdId } = useHousehold();
-  const { data, error } = useEngineData(householdId);
+  const { data, error, reload } = useEngineData(householdId);
   const view = useMemo(() => (data ? buildMonthsView(data) : null), [data]);
+  const waited = useSkeletonShown(!data || !view);
+  const retry = () => void reload();
   if (!data || !view) {
     return (
       <div className="space-y-6">
         <Header />
-        <Loading error={error} />
+        <Loading error={error} onRetry={retry} />
       </div>
     );
   }
-  return <EsteMes data={data} view={view} error={error} />;
+  return <EsteMes data={data} view={view} error={error} onRetry={retry} reveal={waited} />;
 }
 
-function EsteMes({ data, view, error }: { data: EngineData; view: MonthsView; error: string | null }) {
+function EsteMes({
+  data,
+  view,
+  error,
+  onRetry,
+  reveal,
+}: {
+  data: EngineData;
+  view: MonthsView;
+  error: string | null;
+  onRetry: () => void;
+  /** The balance came in after the skeleton: uncover it. */
+  reveal: boolean;
+}) {
   const month = view.current;
   const real = view.real.get(month)!;
   const sem = view.semPontuais.get(month)!;
@@ -88,12 +123,20 @@ function EsteMes({ data, view, error }: { data: EngineData; view: MonthsView; er
   return (
     <div className="space-y-6">
       <Header month={month} />
-      {error && <p className="text-sm text-terracota dark:text-terracota">Não consegui atualizar: {error}</p>}
+      {error && (
+        <p className="text-sm text-terracota dark:text-terracota">
+          Não consegui atualizar: {error.replace(/\.$/, "")}.{" "}
+          <button type="button" onClick={onRetry} className={`press ${INLINE_LINK}`}>
+            Tentar outra vez
+          </button>
+        </p>
+      )}
       {/* The one main thing: the account's balance. */}
       <Saldo
         balance={data.balanceCents}
         series={saldo}
         prevLabel={prev ? monthName(prev.month) : null}
+        reveal={reveal}
         note={<BankNotes notes={bankNotes(data.lastSyncAt, data.consentUntil, Date.now())} />}
       >
         <Waiting review={reviewCount(data.txs, month)} />
@@ -156,7 +199,7 @@ function BankNotes({ notes }: { notes: StatusNote[] }) {
           {n.action && (
             <>
               {" "}
-              <Link to={n.action.to} className="press-row inline-block py-2 font-semibold underline underline-offset-2">
+              <Link to={n.action.to} className="press-row -my-2.5 inline-flex min-h-10 items-center font-semibold underline underline-offset-2">
                 {n.action.label}
               </Link>
             </>
@@ -167,12 +210,15 @@ function BankNotes({ notes }: { notes: StatusNote[] }) {
   );
 }
 
-/** What waits in Movimentos, as one sentence that takes you there. */
+/**
+ * What waits in Movimentos, as one sentence that takes you there. A link, not
+ * an alarm: a movement without a category is work to do, not an overspend.
+ */
 function Waiting({ review }: { review: ReviewCount }) {
   const text = reviewSentence(review);
   if (!text) return null;
   return (
-    <Link to={review.to} className={`press-row flex min-h-10 items-center text-sm font-medium ${NEG}`}>
+    <Link to={review.to} className={`press-row flex min-h-10 items-center text-sm ${LINK}`}>
       {text}
     </Link>
   );
@@ -350,13 +396,22 @@ function Preparar({
                   {p.name} <Eur cents={p.modelo} />
                 </span>
               ))}
-              . Com os gastos até hoje, este mês {model.sobra >= 0 ? "sobravam" : "faltavam"}{" "}
-              <Eur cents={Math.abs(model.sobra)} className={`font-semibold ${model.sobra >= 0 ? POS : NEG}`} />.
+              . Com os gastos até hoje, este mês{" "}
+              {duet === null ? (
+                // What would be left counts Joana's Duet money: wait for it rather than show a number that then runs.
+                <InlineSkeleton className="h-4 w-28" />
+              ) : (
+                <>
+                  {model.sobra >= 0 ? "sobravam" : "faltavam"}{" "}
+                  <Eur cents={Math.abs(model.sobra)} className={`font-semibold ${model.sobra >= 0 ? POS : NEG}`} />
+                </>
+              )}
+              .
             </p>
           ) : (
             <p>
               Ainda não há mesadas no plano.{" "}
-              <Link to="/plano#mesadas" className={LINK}>
+              <Link to="/plano#mesadas" className={INLINE_LINK}>
                 Define-as no Plano
               </Link>
             </p>
@@ -423,6 +478,8 @@ function Controlar({
   const joanaDuet = month >= JOANA_FROM && duet?.configured ? duet.cents : null;
   const joana = joanaDuet != null ? joanaGap(joanaDuet, joanaArrived, waived) : null;
   const mesadas = mesadaRows(data.members, sem, real, mesadaOf);
+  // Until Duet answers, what Joana still has to put in is unknown: the forecast waits for it.
+  const joanaLoading = month >= JOANA_FROM && duet === null;
   const forecast = forecastParts({
     control,
     incomes,
@@ -457,12 +514,18 @@ function Controlar({
         joanaDuet={joanaDuet}
         joana={joana}
         joanaArrived={joanaArrived}
-        duetLoading={duet === null}
+        duetLoading={joanaLoading}
         total={real.entrou}
       />
 
       <div className={LINE}>
-        <ForecastCard month={month} balanceToday={data.balanceCents} toCome={forecast.toCome} toGo={forecast.toGo} />
+        <ForecastCard
+          month={month}
+          balanceToday={data.balanceCents}
+          toCome={forecast.toCome}
+          toGo={forecast.toGo}
+          waitingFor={joanaLoading ? "Joana: a ver a Duet…" : null}
+        />
         {control.day <= 5 && lastClosed && <ClosedLink b={lastClosed} />}
       </div>
     </>
@@ -533,10 +596,10 @@ function PodemGastar({
       {unfiled > 0 && (
         <Link
           to={semSaiu.banco > 0 ? `/movimentos?mes=${month}&vista=categorizar` : `/movimentos?mes=${month}&vista=todos`}
-          className="press-row mt-1 flex min-h-10 items-center text-sm text-amber-800 dark:text-amber-200"
+          className={`press-row mt-1 flex min-h-10 items-center text-sm ${AMBER}`}
         >
           <span>
-            <Eur cents={unfiled} className="font-medium" /> sem categoria ainda não contam. <span className="font-semibold underline underline-offset-2">Tratar</span>
+            <Eur cents={unfiled} className="font-medium" /> sem categoria ainda não contam. <span className={LINK}>Categorizar</span>
           </span>
         </Link>
       )}
@@ -723,7 +786,7 @@ function Fixas({ control }: { control: MonthControl }) {
       ) : (
         <p className={`text-sm ${faint}`}>
           Ainda não há valores previstos.{" "}
-          <Link to="/plano#fixas" className={LINK}>
+          <Link to="/plano#fixas" className={INLINE_LINK}>
             Definir no Plano
           </Link>
         </p>
@@ -811,14 +874,20 @@ function Entradas({
     <Part
       title="Entradas"
       right={
-        <Link to={`/movimentos?mes=${month}&vista=entradas`} className={`press-row -my-2 inline-block py-2 text-sm ${LINK}`}>
+        <Link to={`/movimentos?mes=${month}&vista=entradas`} className={`press-row -my-2.5 inline-flex min-h-10 items-center text-sm ${LINK}`}>
           Ver todas
         </Link>
       }
     >
       <div className="divide-y divide-areia/70 dark:divide-white/10">
+        {/* Each row opens its own movements, like Joana's row opens her Duet history
+            (all of the month's incomes while nothing of it came in, rather than an empty list). */}
         {incomes.groups.map((g) => (
-          <div key={g.kind} className="flex items-center gap-3 py-2.5">
+          <Link
+            key={g.kind}
+            to={`/movimentos?mes=${month}&vista=entradas${g.arrived > 0 ? `&linha=${g.line}` : ""}`}
+            className="press-row flex items-center gap-3 py-2.5"
+          >
             <Check done={g.pending === 0} on="já entrou" off="por entrar" />
             <span className="min-w-0 flex-1">
               <span className={`block truncate ${g.pending === 0 ? "" : "font-medium"}`}>{g.label}</span>
@@ -835,11 +904,17 @@ function Entradas({
               )}
             </span>
             <Eur cents={g.pending === 0 ? g.arrived : g.expected} className={`shrink-0 ${g.pending === 0 ? "" : faint}`} />
-          </div>
+          </Link>
         ))}
         {showJoana && (
           <Link to="/meses/joana" className="press-row flex items-center gap-3 py-2.5">
-            <Check done={joana != null && joana.missing === 0 && (joanaDuet ?? 0) > 0} on="já entrou" off="por entrar" />
+            {/* A new Check once Duet answered: the tick shows at once, it doesn't play as if just confirmed. */}
+            <Check
+              key={duetLoading ? "wait" : "ready"}
+              done={joana != null && joana.missing === 0 && (joanaDuet ?? 0) > 0}
+              on="já entrou"
+              off="por entrar"
+            />
             <span className="min-w-0 flex-1">
               <span className="block truncate">Joana</span>
               <span className={`block text-xs ${faint}`}>
@@ -868,7 +943,7 @@ function Entradas({
         {incomes.groups.length === 0 && !showJoana && (
           <p className="py-3 text-sm">
             Ainda não há entradas previstas.{" "}
-            <Link to="/plano#entradas" className={LINK}>
+            <Link to="/plano#entradas" className={INLINE_LINK}>
               Adicionar no Plano
             </Link>
           </p>

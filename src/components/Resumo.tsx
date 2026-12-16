@@ -36,6 +36,19 @@ export function Meter({ value, max, tick, level = "ok" }: { value: number; max: 
 }
 
 /**
+ * A grey placeholder inside a line of text, for an amount still loading. Like
+ * the screen's skeleton, it only shows if the wait lasts more than a moment.
+ */
+export function InlineSkeleton({ className = "h-4 w-16" }: { className?: string }) {
+  return (
+    <span className="skeleton-wait inline-block align-middle">
+      <span aria-hidden className={`skeleton inline-block align-middle ${className}`} />
+      <span className="sr-only">a carregar</span>
+    </span>
+  );
+}
+
+/**
  * The account's balance, big, with one sentence on how it moved since the
  * end of last month and the end of the months before as bars.
  */
@@ -43,12 +56,15 @@ export function Saldo({
   balance,
   series,
   prevLabel,
+  reveal = false,
   note,
   children,
 }: {
   balance: number | null;
   series: BalancePoint[];
   prevLabel: string | null;
+  /** Uncover the number with a mask: only when it comes in after the loading skeleton was on screen. */
+  reveal?: boolean;
   /** Right under the sentence: how fresh the bank data is. */
   note?: ReactNode;
   /** Under the bars: what waits to be done. */
@@ -59,7 +75,7 @@ export function Saldo({
       <section>
         <p className={muted}>
           Ainda não há saldo do banco.{" "}
-          <Link to="/ligar-banco" className="font-semibold text-petroleo dark:text-petroleo">
+          <Link to="/ligar-banco" className="-my-2 inline-flex min-h-10 items-center font-semibold text-petroleo dark:text-petroleo">
             Ligar o banco
           </Link>
         </p>
@@ -70,14 +86,15 @@ export function Saldo({
   }
   const change = balanceChange(series);
   const max = Math.max(1, ...series.map((p) => Math.abs(p.cents)));
+  const hero = (
+    <p className={`font-display text-[4.25rem] leading-none tnum ${balance < 0 ? NEG : "text-tinta dark:text-creme"}`}>
+      <Eur cents={balance} />
+    </p>
+  );
   return (
     <section aria-label="Saldo da conta">
-      <Reveal>
-        <p className={`text-[4.25rem] leading-none font-display tnum ${balance < 0 ? NEG : ""}`}>
-          <Eur cents={balance} />
-        </p>
-      </Reveal>
-      <p className={`mt-2 ${muted}`}>
+      {reveal ? <Reveal>{hero}</Reveal> : hero}
+      <p className={`mt-3 ${muted}`}>
         Saldo da conta hoje
         {change != null && prevLabel ? (
           change === 0 ? (
@@ -122,7 +139,8 @@ export function Saldo({
 export function Voces({ series, month }: { series: VocesPoint[]; month: string }) {
   const now = series[series.length - 1];
   if (!now) return null;
-  const before = series.slice(0, -1).reverse();
+  // Oldest first, like the balance bars above.
+  const before = series.slice(0, -1);
   return (
     <Link to={`/meses/${month}`} className="press-row block">
       <span className="flex items-baseline justify-between gap-3">
@@ -138,8 +156,8 @@ export function Voces({ series, month }: { series: VocesPoint[]; month: string }
       {before.length > 0 && (
         <span className={`mt-1 flex flex-wrap gap-x-4 text-xs ${faint}`}>
           {before.map((p) => (
-            <span key={p.month} className={p.over ? NEG : ""}>
-              {p.label} <span className="tnum">{formatEuros(p.cents)}</span>
+            <span key={p.month}>
+              {p.label} <span className={`tnum ${p.over ? NEG : ""}`}>{formatEuros(p.cents)}</span>
             </span>
           ))}
         </span>
@@ -187,14 +205,14 @@ export function EmDia({
         <Quiet to={`/movimentos?mes=${month}&vista=entradas`} late={joao.late > 0}>
           {joao.late > 0 ? (
             <>
-              Faltam <Eur cents={joao.late} className="font-medium" /> do ordenado e das despesas {doJoao}.
+              Faltam <Eur cents={joao.late} className="font-medium" /> do ordenado e da representação {doJoao}.
             </>
           ) : joao.upcoming > 0 ? (
             <>
-              Ainda vão entrar <Eur cents={joao.upcoming} /> do ordenado e das despesas {doJoao}, no dia {joao.nextDay}.
+              Ainda vão entrar <Eur cents={joao.upcoming} /> do ordenado e da representação {doJoao}, no dia {joao.nextDay}.
             </>
           ) : (
-            `O ordenado e as despesas ${doJoao} já estão na conta.`
+            `O ordenado e a representação ${doJoao} já estão na conta.`
           )}
         </Quiet>
       )}
