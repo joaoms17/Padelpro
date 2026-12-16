@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeader } from "@/components/ui";
 import { Chip, Loading, Segmented } from "@/components/kit";
+import { StepSlide } from "@/components/motion";
 import { MonthReport, type ReportMode } from "@/components/MonthReport";
 import { MonthCompare } from "@/components/MonthCompare";
 import { JoanaHistory } from "@/components/JoanaHistory";
@@ -9,6 +10,31 @@ import { useHousehold } from "@/data/household";
 import { useEngineData } from "@/data/engine";
 import { buildMonthsView } from "@/lib/view";
 import { monthChips } from "@/lib/meses";
+
+/**
+ * Which way the screen moves when the tab changes: to a later month (or to
+ * Comparar, Joana) it comes in from the right, to an earlier one from the left.
+ * `moved` is false until the first change, so the first load doesn't slide.
+ */
+function useDirection(tab: string | null, order: string[]): { dir: 1 | -1; moved: boolean } {
+  const last = useRef<{ tab: string | null; dir: 1 | -1; moved: boolean }>({ tab: null, dir: 1, moved: false });
+  if (tab != null && tab !== last.current.tab) {
+    if (last.current.tab == null) last.current = { tab, dir: 1, moved: false };
+    else last.current = { tab, dir: order.indexOf(tab) >= order.indexOf(last.current.tab) ? 1 : -1, moved: true };
+  }
+  return last.current;
+}
+
+/** True once `key` has changed at least once. */
+function useChanged(key: string | null): boolean {
+  const first = useRef<string | null>(null);
+  const changed = useRef(false);
+  if (key != null) {
+    if (first.current == null) first.current = key;
+    else if (key !== first.current) changed.current = true;
+  }
+  return changed.current;
+}
 
 /** Each month, closed: what came in, where it went, what was left. And the months side by side. */
 export function Meses() {
@@ -19,19 +45,19 @@ export function Meses() {
   const view = useMemo(() => (data ? buildMonthsView(data) : null), [data]);
   const [mode, setMode] = useState<ReportMode>("real");
   const [semPontuais, setSemPontuais] = useState(false);
-  const chipsRef = useRef<HTMLDivElement>(null);
 
   const comparar = mes === "comparar";
   const joana = mes === "joana";
   const special = comparar || joana;
   const month = view ? (mes && view.months.includes(mes) ? mes : (view.lastClosed ?? view.current)) : null;
-
-  // Keep the chosen chip in sight when the row scrolls (many months).
-  useEffect(() => {
-    const row = chipsRef.current;
-    const active = row?.querySelector<HTMLElement>("[data-active='true']");
-    if (row && active) row.scrollLeft = Math.max(0, active.offsetLeft - row.clientWidth / 2 + active.clientWidth / 2);
-  }, [month, mes, view]);
+  const chips = useMemo(() => (view ? monthChips(view.months, view.real, view.current) : []), [view]);
+  const tab = !month ? null : comparar ? "comparar" : joana ? "joana" : month;
+  const order = useMemo(() => [...chips.map((c) => c.month), "comparar", "joana"], [chips]);
+  const { dir } = useDirection(tab, order);
+  // The month report stays the same between months (its numbers run to the
+  // new month's); a change to Comparar or Joana slides the whole block.
+  const section = !tab ? null : special ? tab : "mes";
+  const sectionMoved = useChanged(section);
 
   const header = (
     <div className="pr-12">
@@ -39,7 +65,7 @@ export function Meses() {
     </div>
   );
 
-  if (!data || !view || !month) {
+  if (!data || !view || !month || !tab) {
     return (
       <div className="space-y-4">
         {header}
@@ -48,66 +74,69 @@ export function Meses() {
     );
   }
 
-  const chips = monthChips(view.months, view.real, view.current);
   const real = view.real.get(month)!;
   const hasPontuais = real.pontualIn + real.pontualOut > 0;
+
+  const content = comparar ? (
+    <MonthCompare view={view} members={data.members} />
+  ) : joana ? (
+    <JoanaHistory data={data} view={view} />
+  ) : (
+    <MonthReport
+      data={data}
+      view={view}
+      month={month}
+      mode={mode}
+      semPontuais={mode === "real" && hasPontuais && semPontuais}
+      reload={reload}
+      dir={dir}
+      reveal={!sectionMoved}
+      controls={
+        <>
+          <Segmented
+            label="Como ver o mês"
+            options={[
+              { value: "real", label: "Como foi" },
+              { value: "modelo", label: "Com o modelo" },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+          {mode === "real" && hasPontuais && (
+            <Chip active={semPontuais} onClick={() => setSemPontuais((s) => !s)}>
+              Sem pontuais
+            </Chip>
+          )}
+        </>
+      }
+    />
+  );
 
   return (
     <div className="space-y-5">
       {header}
 
-      <div ref={chipsRef} className="flex gap-2 overflow-x-auto pb-1 min-w-0">
-        {chips.map((c) => (
-          <span key={c.month} data-active={!special && c.month === month} className="shrink-0">
-            <Chip active={!special && c.month === month} onClick={() => navigate(`/meses/${c.month}`)}>
-              {c.label}
-            </Chip>
-          </span>
-        ))}
-        <span data-active={comparar} className="shrink-0">
-          <Chip active={comparar} onClick={() => navigate("/meses/comparar")}>
-            Comparar
-          </Chip>
-        </span>
-        <span data-active={joana} className="shrink-0">
-          <Chip active={joana} onClick={() => navigate("/meses/joana")}>
-            Joana
-          </Chip>
-        </span>
-      </div>
+      <Segmented
+        scroll
+        label="Mês"
+        options={[
+          ...chips.map((c) => ({ value: c.month, label: c.label })),
+          { value: "comparar", label: "Comparar" },
+          { value: "joana", label: "Joana" },
+        ]}
+        value={tab}
+        onChange={(v) => navigate(`/meses/${v}`)}
+      />
 
       {error && <p className="text-sm text-terracota">Não consegui atualizar: {error}</p>}
 
-      {comparar ? (
-        <MonthCompare view={view} members={data.members} />
-      ) : joana ? (
-        <JoanaHistory data={data} view={view} />
+      {/* No slide on the first load; after that, Comparar and Joana come in from their side. */}
+      {sectionMoved ? (
+        <StepSlide step={section!} dir={dir}>
+          {content}
+        </StepSlide>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              options={[
-                { value: "real", label: "Real" },
-                { value: "modelo", label: "Com o modelo" },
-              ]}
-              value={mode}
-              onChange={setMode}
-            />
-            {mode === "real" && hasPontuais && (
-              <Chip active={semPontuais} onClick={() => setSemPontuais((s) => !s)}>
-                {semPontuais ? "✓ " : ""}Sem pontuais
-              </Chip>
-            )}
-          </div>
-          <MonthReport
-            data={data}
-            view={view}
-            month={month}
-            mode={mode}
-            semPontuais={mode === "real" && hasPontuais && semPontuais}
-            reload={reload}
-          />
-        </>
+        <div>{content}</div>
       )}
     </div>
   );

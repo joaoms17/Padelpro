@@ -112,8 +112,8 @@ describe("expected incomes", () => {
   });
 
   it("says how the money came in", () => {
-    expect(howItCame({ key: "ordenado", count: 1, days: [23] })).toBe("1 transferência · dia 23");
-    expect(howItCame({ key: "representacao", count: 2, days: [12, 11] })).toBe("2 transferências · dias 11 e 12");
+    expect(howItCame({ key: "ordenado", count: 1, days: [23] })).toBe("1 transferência, dia 23");
+    expect(howItCame({ key: "representacao", count: 2, days: [12, 11] })).toBe("2 transferências, dias 11 e 12");
     expect(howItCame({ key: "extra", count: 1, days: [22] })).toBe("veio com o ordenado");
   });
 

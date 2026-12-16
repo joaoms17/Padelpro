@@ -113,13 +113,13 @@ export function incomeTag(key: IncomeKey, cents: number, expected: number): Inco
   return { tone: "warn", text: `faltam ${formatEuros(expected - cents)}` };
 }
 
-/** "1 transferência · dia 23" / "2 transferências · dias 11 e 12". */
+/** "1 transferência, dia 23" / "2 transferências, dias 11 e 12". */
 export function howItCame(line: Pick<Line, "key" | "count" | "days">): string {
   if (line.key === "extra") return "veio com o ordenado";
   const n = line.count;
   const what = `${n} ${n === 1 ? "transferência" : "transferências"}`;
   const days = daysLabel(line.days);
-  return days ? `${what} · ${days}` : what;
+  return days ? `${what}, ${days}` : what;
 }
 
 export interface MissingIncome {
