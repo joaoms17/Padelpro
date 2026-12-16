@@ -192,7 +192,7 @@ h2.uppercase {
   100% { transform: scale(1); box-shadow: 0 0 0 12px rgb(var(--petroleo) / 0); }
 }
 .pulse-once {
-  animation: pulse-once 480ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: pulse-once 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* One icon or word turning into the next. */
@@ -224,7 +224,10 @@ h2.uppercase {
   from { clip-path: inset(0 0 100% 0); transform: translateY(8px); }
   to { clip-path: inset(0 0 0 0); transform: none; }
 }
-.reveal { animation: reveal 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.reveal { animation: reveal 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* A skeleton waits 150 ms before showing: a fast load shows nothing grey. */
+.skeleton-wait { animation: fade-in 200ms ease-out 150ms both; }
 
 /* Bottom sheet and toast. */
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
@@ -233,8 +236,8 @@ h2.uppercase {
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.96); } }
-.sheet-in { animation: sheet-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.sheet-out { animation: sheet-out 240ms cubic-bezier(0.4, 0, 1, 1) both; }
+.sheet-in { animation: sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sheet-out { animation: sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
 @media (min-width: 640px) {
   .sheet-in { animation-name: pop-in; }
   .sheet-out { animation-name: pop-out; }

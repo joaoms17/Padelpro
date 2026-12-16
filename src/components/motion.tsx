@@ -23,7 +23,7 @@ export function reducedMotion(): boolean {
  * so a second change mid-way carries on from there. `from` sets where it
  * starts on the first render (default: no run on mount).
  */
-export function useCountUp(target: number, { duration = 600, from }: { duration?: number; from?: number } = {}): number {
+export function useCountUp(target: number, { duration = 450, from }: { duration?: number; from?: number } = {}): number {
   const [shown, setShown] = useState(() => (from != null && !reducedMotion() ? from : target));
   const current = useRef(shown);
   const raf = useRef(0);

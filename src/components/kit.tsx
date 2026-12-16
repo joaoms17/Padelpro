@@ -6,8 +6,9 @@ import { Chevron, EASE, Expand, reducedMotion, useCountUp } from "./motion";
 
 /**
  * An amount to the euro; `signed` adds "+"/"−", `tone` colours it. When the
- * amount changes it runs to the new value; `countIn` also runs it up from 0
- * the first time (for the one big number of a screen).
+ * amount changes it runs from the old value to the new one, so you see which
+ * way it moved. (`countIn`, counting up from 0 on mount, is decoration: the
+ * screens don't use it.)
  */
 export function Eur({
   cents,
@@ -232,7 +233,7 @@ export function Bar({ value, max, tick, level = "ok" }: { value: number; max: nu
   return (
     <div className="relative h-2 rounded-full bg-areia/70 dark:bg-white/10 overflow-hidden">
       <div
-        className={`h-full ${color} transition-[width,background-color] duration-500 motion-reduce:transition-none`}
+        className={`h-full ${color} transition-[width,background-color] duration-300 motion-reduce:transition-none`}
         style={{ width: `${pct}%`, transitionTimingFunction: EASE }}
       />
       {tick != null && <div className="absolute top-0 h-full w-0.5 bg-tinta/40 dark:bg-creme/50" style={{ left: `${Math.min(100, tick * 100)}%` }} />}
@@ -259,7 +260,7 @@ export function StackedBar({ parts }: { parts: { key: string; label: string; cen
         {shown.map((p) => (
           <div
             key={p.key}
-            className="transition-[width] duration-500 motion-reduce:transition-none"
+            className="transition-[width] duration-300 motion-reduce:transition-none"
             style={{ width: `${(p.cents / total) * 100}%`, background: p.color, transitionTimingFunction: EASE }}
             title={p.label}
           />
@@ -288,8 +289,9 @@ export function Skeleton({ className = "" }: { className?: string }) {
  */
 export function Loading({ error }: { error?: string | null }) {
   if (error) return <p className="py-10 text-center text-sm text-terracota">Não consegui carregar: {error}</p>;
+  // Only shows if the data takes longer than a moment, so a fast load doesn't flash grey.
   return (
-    <div className="space-y-6 pt-2" role="status" aria-label="A carregar">
+    <div className="space-y-6 pt-2 skeleton-wait" role="status" aria-label="A carregar">
       <Skeleton className="h-4 w-28" />
       <Skeleton className="h-12 w-44" />
       <div className="space-y-3 pt-2">
@@ -329,20 +331,15 @@ export function Ring({
 }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const target = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
-  // The ring fills from empty when it first shows, then follows the value.
-  const [pct, setPct] = useState(reducedMotion() ? target : 0);
-  useEffect(() => {
-    const f = requestAnimationFrame(() => setPct(target));
-    return () => cancelAnimationFrame(f);
-  }, [target]);
+  // When the value changes, the ring runs from where it is to the new fill.
+  const pct = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const angle = tick != null ? Math.min(1, Math.max(0, tick)) * 2 * Math.PI - Math.PI / 2 : null;
   const mid = size / 2;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
         <circle cx={mid} cy={mid} r={r} fill="none" strokeWidth={stroke} className="stroke-areia/80 dark:stroke-white/10" />
-        {target > 0 && (
+        {pct > 0 && (
           <circle
             cx={mid}
             cy={mid}
@@ -353,7 +350,7 @@ export function Ring({
             strokeLinecap="round"
             strokeDasharray={`${pct * c} ${c}`}
             transform={`rotate(-90 ${mid} ${mid})`}
-            style={{ transition: "stroke-dasharray 900ms cubic-bezier(.2,.8,.2,1), stroke 300ms" }}
+            style={{ transition: "stroke-dasharray 450ms cubic-bezier(.2,.8,.2,1), stroke 300ms" }}
           />
         )}
         {angle != null && (
