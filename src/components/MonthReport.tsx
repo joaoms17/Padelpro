@@ -130,23 +130,28 @@ function Tag({ tag }: { tag: IncomeTag }) {
   return <span className={`font-medium ${cls}`}>{tag.text}</span>;
 }
 
-function Banner({ children, to, action }: { children: ReactNode; to: string; action: string }) {
+/** The app's one look for "go and do this": a semibold text link, 40px tall. */
+const ACTION = "press shrink-0 inline-flex items-center min-h-10 text-sm font-semibold text-petroleo dark:text-petroleo";
+
+/**
+ * Something to do about the month, with its action as a text link. `warn`
+ * (the totals are incomplete) sits on amber; otherwise it is a plain line.
+ */
+function Banner({ children, to, action, warn = false }: { children: ReactNode; to: string; action: string; warn?: boolean }) {
   return (
-    <div className="rounded-2xl bg-amber-500/10 pl-4 pr-2 py-2 flex items-center justify-between gap-3">
-      <p className="text-sm text-amber-800 dark:text-amber-200 min-w-0">{children}</p>
-      <Link
-        to={to}
-        className="press shrink-0 inline-flex items-center min-h-10 rounded-full bg-tinta text-creme dark:bg-creme dark:text-tinta px-4 text-sm font-medium"
-      >
+    <div className={`flex items-center justify-between gap-3 ${warn ? "rounded-2xl bg-amber-500/10 pl-4 pr-3 py-2" : ""}`}>
+      <p className={`text-sm min-w-0 ${warn ? "text-amber-800 dark:text-amber-200" : soft}`}>{children}</p>
+      <Link to={to} className={ACTION}>
         {action}
       </Link>
     </div>
   );
 }
 
-function StatusPill({ b, sem, firstDataDate }: { b: MonthBreakdown; sem: number; firstDataDate: string | null }) {
+function StatusPill({ b, firstDataDate }: { b: MonthBreakdown; firstDataDate: string | null }) {
   if (b.status === "completo") return <Pill tone="green">Mês completo</Pill>;
-  if (b.status === "provisorio") return <Pill tone="amber">{sem > 0 ? `Provisório, ${plural(sem, "movimento", "movimentos")} sem categoria` : "Provisório"}</Pill>;
+  // The banner right under it says how many and links to them.
+  if (b.status === "provisorio") return <Pill tone="amber">Provisório</Pill>;
   if (b.status === "a_decorrer") return <Pill>A decorrer</Pill>;
   const since = firstDataDate ? `, dados desde ${Number(firstDataDate.slice(8, 10))} ${monthName(firstDataDate.slice(0, 7)).slice(0, 3)}` : "";
   return <Pill>Mês incompleto{since}</Pill>;
@@ -217,7 +222,6 @@ export function MonthReport({
         semPontuais={semPontuais}
         hasPontuais={hasPontuais}
         duet={duet}
-        sem={sem.n}
         reveal={reveal}
         controls={controls}
       />
@@ -226,13 +230,13 @@ export function MonthReport({
         {(sem.n > 0 || real.porValidar > 0) && (
           <div className="space-y-2">
             {sem.n > 0 && (
-              <Banner to={q("categorizar")} action="Categorizar">
+              <Banner warn to={q("categorizar")} action="Categorizar">
                 {semCategoriaBanner(sem.n, sem.cents, sem.unknown)}
               </Banner>
             )}
             {real.porValidar > 0 && (
               <Banner to={q("validar")} action="Confirmar">
-                {real.porValidar} {real.porValidar === 1 ? "categoria sugerida" : "categorias sugeridas"} pela app por confirmar.
+                {plural(real.porValidar, "movimento", "movimentos")} com a categoria sugerida pela app, por confirmar.
               </Banner>
             )}
           </div>
@@ -269,7 +273,6 @@ function Hero({
   semPontuais,
   hasPontuais,
   duet,
-  sem,
   reveal,
   controls,
 }: {
@@ -283,7 +286,6 @@ function Hero({
   semPontuais: boolean;
   hasPontuais: boolean;
   duet: DuetMonth | null;
-  sem: number;
   reveal: boolean;
   controls?: ReactNode;
 }) {
@@ -303,15 +305,18 @@ function Hero({
   return (
     <section>
       <div className={reveal ? "reveal" : undefined}>
-        <p className={`font-display text-6xl leading-none tnum transition-colors duration-300 ${left ? "text-petroleo" : "text-terracota"}`}>
+        {/* Neutral like every screen's big number; orange only when it is bad (it faltou). */}
+        <p className={`font-display text-[4.25rem] leading-none tnum transition-colors duration-300 ${left ? "" : "text-terracota dark:text-terracota"}`}>
           <Eur cents={Math.abs(value)} />
         </p>
       </div>
       <p className="mt-3">
-        <Swap id={sentence}>{sentence}</Swap>
+        <Swap id={sentence} align="start">
+          {sentence}
+        </Swap>
       </p>
       <div className="mt-2">
-        <StatusPill b={real} sem={sem} firstDataDate={data.ctx.firstDataDate} />
+        <StatusPill b={real} firstDataDate={data.ctx.firstDataDate} />
       </div>
       {controls && <div className="mt-5 flex flex-wrap items-center gap-2">{controls}</div>}
       {mm ? (
@@ -537,7 +542,7 @@ function ParaOndeFoi({ b, data, month, txById }: { b: MonthBreakdown; data: Engi
           {fixas.length === 0 && <p className={`py-1 ${muted}`}>Nenhuma conta fixa paga.</p>}
           <div className={LIST}>
             {fixas.map((c) => (
-              <Line key={c.categoryId} label={c.name} sub={`${c.count} mov.`} right={<Eur cents={c.cents} />} to={catLink(c.categoryId)} />
+              <Line key={c.categoryId} label={c.name} sub={plural(c.count, "movimento", "movimentos")} right={<Eur cents={c.cents} />} to={catLink(c.categoryId)} />
             ))}
           </div>
           {arrendada && (
@@ -566,7 +571,7 @@ function ParaOndeFoi({ b, data, month, txById }: { b: MonthBreakdown; data: Engi
             ) : (
               <div className={LIST}>
                 {trabalho.map((c) => (
-                  <Line key={c.categoryId} label={c.name} sub={`${c.count} mov.`} right={<Eur cents={c.cents} />} to={catLink(c.categoryId)} />
+                  <Line key={c.categoryId} label={c.name} sub={plural(c.count, "movimento", "movimentos")} right={<Eur cents={c.cents} />} to={catLink(c.categoryId)} />
                 ))}
               </div>
             )}
@@ -583,7 +588,7 @@ function ParaOndeFoi({ b, data, month, txById }: { b: MonthBreakdown; data: Engi
             <span className="min-w-0">
               <span className="block font-medium">Sem categoria</span>
               <span className={`block text-xs ${muted}`}>
-                {plural(semOut, "gasto", "gastos")} que a app não sabe onde pôr. <span className="font-medium text-petroleo">Categorizar</span>
+                {plural(semOut, "gasto", "gastos")} que a app não sabe onde pôr. <span className="font-semibold text-petroleo dark:text-petroleo">Categorizar</span>
               </span>
             </span>
             <Eur cents={b.semSaiu} className="font-semibold shrink-0" />
@@ -626,7 +631,7 @@ function DiaRow({ c, total, txs, link }: { c: CategoryLine; total: number; txs: 
       label={c.name}
       sub={
         <>
-          {c.count} mov., {pct} %{c.refundCents > 0 && <>, devolveram {formatEuros(c.refundCents)}</>}
+          {plural(c.count, "movimento", "movimentos")}, {pct}%{c.refundCents > 0 && <>, devolveram {formatEuros(c.refundCents)}</>}
         </>
       }
       right={<Eur cents={c.cents} />}
@@ -637,7 +642,7 @@ function DiaRow({ c, total, txs, link }: { c: CategoryLine; total: number; txs: 
       }}
     >
       <Expand open={open}>
-        <div className="mb-2.5 rounded-2xl bg-areia/40 dark:bg-white/5 px-3 py-2 text-xs space-y-1">
+        <div className="mb-2.5 rounded-2xl bg-areia/30 dark:bg-white/5 px-3 py-2 text-xs space-y-1">
           <p className={`font-medium ${muted}`}>Onde</p>
           {shops.map((s) => (
             <div key={s.key} className="flex justify-between gap-3">

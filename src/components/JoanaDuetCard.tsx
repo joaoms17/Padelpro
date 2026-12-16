@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { DuetMonth } from "@/data/duet";
 import { saveJoanaWaiver, useJoanaWaivers } from "@/data/incomes";
 import { errorMessage } from "@/lib/errors";
-import { joanaGap } from "@/lib/meses";
+import { agreeEuros, joanaGap } from "@/lib/meses";
 import { Eur, Skeleton } from "./kit";
 import { Swap, usePulse } from "./motion";
 import { useToast } from "./Toast";
@@ -34,9 +34,13 @@ export function JoanaDuetCard({
   owed?: boolean;
 }) {
   const { waivers, reload } = useJoanaWaivers(householdId);
-  const [error, setError] = useState<string | null>(null);
+  // Both belong to the month they were made in: the card stays mounted when
+  // the month changes, and another month must not show them.
+  const [error, setError] = useState<{ month: string; text: string } | null>(null);
   // While it saves, the month already shows as it will be (and goes back if saving fails).
-  const [pending, setPending] = useState<{ cents: number | null } | null>(null);
+  const [pending, setPending] = useState<{ month: string; cents: number | null } | null>(null);
+  const shownMonth = useRef(month);
+  shownMonth.current = month;
   const [pulse, firePulse] = usePulse();
   const toast = useToast();
 
@@ -53,38 +57,41 @@ export function JoanaDuetCard({
   }
 
   const saved = waivers?.[month] ?? null;
-  const gap = joanaGap(duet.cents, bankCents, pending ? (pending.cents ?? 0) : (saved ?? 0));
-  const busy = pending != null;
+  const mine = pending?.month === month ? pending : null;
+  const gap = joanaGap(duet.cents, bankCents, mine ? (mine.cents ?? 0) : (saved ?? 0));
+  const busy = mine != null;
 
-  /** Saves the month's waiver; null when it worked, else the error. */
-  async function save(cents: number | null): Promise<string | null> {
-    setPending({ cents });
+  /** Saves a month's waiver; null when it worked, else the error. */
+  async function save(m: string, cents: number | null): Promise<string | null> {
+    setPending({ month: m, cents });
     try {
-      await saveJoanaWaiver(householdId, month, cents);
+      await saveJoanaWaiver(householdId, m, cents);
       await reload();
       return null;
     } catch (e) {
       return errorMessage(e);
     } finally {
-      setPending(null);
+      setPending((p) => (p?.month === m ? null : p));
     }
   }
 
   async function waive(cents: number | null) {
+    const m = month;
     const before = saved;
     setError(null);
-    const err = await save(cents);
+    const err = await save(m, cents);
     if (err) {
-      setError(err);
+      setError({ month: m, text: err });
       return;
     }
-    firePulse();
+    // Only on the month it was saved for (the card may show another one now).
+    if (shownMonth.current === m) firePulse();
     toast({
       message: cents ? "Diferença marcada como não sendo dívida" : "A diferença volta a contar como em falta",
       action: {
         label: "Anular",
         // Puts back exactly what the month had before.
-        onClick: () => void save(before).then((e) => e && toast({ message: `Não consegui anular: ${e}` })),
+        onClick: () => void save(m, before).then((e) => e && toast({ message: `Não consegui anular: ${e}` })),
       },
     });
   }
@@ -92,9 +99,16 @@ export function JoanaDuetCard({
   const state = gap.missing > 0 ? "missing" : gap.waived > 0 ? "waived" : "ok";
 
   return (
-    <div className={`rounded-2xl bg-areia/40 dark:bg-white/5 px-3 py-2.5 text-sm space-y-1.5 ${pulse}`}>
+    <div className={`rounded-2xl bg-areia/30 dark:bg-white/5 px-3 py-2.5 text-sm space-y-1.5 ${pulse}`}>
       <p>
-        Recebeu <Eur cents={duet.cents} className="font-medium" /> na Duet e chegou <Eur cents={bankCents} className="font-medium" /> à conta.
+        Recebeu <Eur cents={duet.cents} className="font-medium" /> na Duet e{" "}
+        {bankCents > 0 ? (
+          <>
+            {agreeEuros(bankCents, "chegou", "chegaram")} <Eur cents={bankCents} className="font-medium" /> à conta.
+          </>
+        ) : (
+          "ainda não chegou nada à conta."
+        )}
       </p>
       {duet.count === 0 ? (
         <p className={`text-xs ${faint}`}>Nada marcado como recebido na Duet este mês.</p>
@@ -106,12 +120,12 @@ export function JoanaDuetCard({
       ) : !waivers ? (
         <Skeleton className="h-4 w-44" />
       ) : (
-        <Swap id={state} className="w-full">
-          <div className="space-y-0.5">
+        <Swap id={state} align="start" className="w-full">
+          <div className="w-full space-y-0.5">
             {gap.missing > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <p className="min-w-0 font-medium text-terracota dark:text-terracota">
-                  Faltam <Eur cents={gap.missing} /> chegar à conta.
+                  {agreeEuros(gap.missing, "Falta", "Faltam")} chegar <Eur cents={gap.missing} /> à conta.
                 </p>
                 <button
                   className={`${small} rounded-full border border-areia dark:border-white/10 px-3.5`}
@@ -128,7 +142,7 @@ export function JoanaDuetCard({
                   A diferença de <Eur cents={gap.waived} /> está marcada como não sendo dívida.
                 </span>
                 <button className={`${small} px-1 text-petroleo dark:text-petroleo`} disabled={busy} onClick={() => void waive(null)}>
-                  Desfazer
+                  Anular
                 </button>
               </div>
             )}
@@ -136,7 +150,7 @@ export function JoanaDuetCard({
           </div>
         </Swap>
       )}
-      {error && <p className="text-xs text-terracota dark:text-terracota">Não consegui guardar: {error}</p>}
+      {error?.month === month && <p className="text-xs text-terracota dark:text-terracota">Não consegui guardar: {error.text}</p>}
       <Link to="/meses/joana" className="press-row inline-flex min-h-10 items-center text-xs font-medium text-petroleo dark:text-petroleo">
         Histórico da Joana na Duet
       </Link>

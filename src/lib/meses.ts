@@ -226,6 +226,8 @@ export function joanaGap(duet: number, bank: number, waived = 0): JoanaGap {
 export interface CompareRow {
   key: string;
   label: string;
+  /** A short line under the label, when its average is not the row's own ("média de 12 meses"). */
+  note?: string;
   /** One value per month (same order as the months). */
   values: number[];
   /** null: no average for this row. */
@@ -258,14 +260,16 @@ function categoryRows(sem: MonthBreakdown[], averages: Averages, area: "fixa" | 
  * The Comparar table: each month sem pontuais (`sem`) side by side with the
  * reference averages, plus the pontuais of each month from the real
  * breakdowns (`real`, same order). With `duet`, a row of what Joana received
- * on Duet each month (not part of "Entrou"), averaged as the plan does.
+ * on Duet each month (not part of "Entrou"), averaged as the plan does: over
+ * `count` months, which says so under its label (it is not the mean of the
+ * months shown).
  */
 export function compareRows(
   sem: MonthBreakdown[],
   real: MonthBreakdown[],
   averages: Averages,
   members: { id: string; display_name: string }[],
-  duet?: { byMonth: Record<string, number>; average: number | null } | null,
+  duet?: { byMonth: Record<string, number>; average: number | null; count?: number } | null,
 ): CompareRow[] {
   const rows: CompareRow[] = [
     { key: "entrou", label: "Entrou", values: sem.map((b) => b.entrou), avg: INCOME_KEYS.reduce((a, k) => a + averages.entradas[k], 0), kind: "total" },
@@ -275,7 +279,15 @@ export function compareRows(
     { key: "joana", label: "Joana", values: sem.map((b) => lineCents(b, "joana")), avg: averages.entradas.joana, kind: "sub" },
   ];
   if (duet) {
-    rows.push({ key: "joana-duet", label: "Joana na Duet", values: sem.map((b) => duet.byMonth[b.month] ?? 0), avg: duet.average, kind: "sub" });
+    const n = duet.count ?? 0;
+    rows.push({
+      key: "joana-duet",
+      label: "Joana na Duet",
+      ...(duet.average != null && n > 0 ? { note: `média de ${n} ${n === 1 ? "mês" : "meses"}` } : {}),
+      values: sem.map((b) => duet.byMonth[b.month] ?? 0),
+      avg: duet.average,
+      kind: "sub",
+    });
   }
   const outras = sem.map((b) => lineCents(b, "outras") + lineCents(b, "sem") + lineCents(b, "extra"));
   if (outras.some((x) => x !== 0)) {
@@ -314,6 +326,14 @@ export function compareRows(
     },
   );
   return rows;
+}
+
+/**
+ * The verb that agrees with an amount as it is shown (whole euros): "chegou
+ * 1 €" but "chegaram 300 €". `one` for exactly 1 €, `many` otherwise.
+ */
+export function agreeEuros(cents: number, one: string, many: string): string {
+  return Math.round(Math.abs(cents) / 100) === 1 ? one : many;
 }
 
 /** A compact amount for the table: "1 234" / "−85" (euros, no symbol). */
