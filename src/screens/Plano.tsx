@@ -11,7 +11,8 @@ import { useJoanaWaivers } from "@/data/incomes";
 import { BudgetTable, EuroInput } from "@/components/BudgetTable";
 import { IncomeSheet, draftFromSuggestion, newIncomeDraft, amountText, type IncomeDraft } from "@/components/IncomeSheet";
 import { AREA_COLORS, Chip, Eur, Fold, Loading, Section, Skeleton, StackedBar } from "@/components/kit";
-import { Chevron, CloseIcon, EASE, Expand, Reveal, Swap, usePulse } from "@/components/motion";
+import { Chevron, EASE, Expand, Reveal, Swap, reducedMotion, usePulse } from "@/components/motion";
+import { useToast } from "@/components/Toast";
 import { buildMonthsView } from "@/lib/view";
 import { joanaHistory, monthlyEq, planTotals, projection, type ExtrasRule, type PlanSettings } from "@/lib/plan";
 import { incomeKind, JOANA_FROM, type EngineIncome } from "@/lib/month";
@@ -36,6 +37,7 @@ import {
   incomeCredits,
   joanaForMonth,
   joanaRows,
+  listText,
   mesadaChecklist,
   monthsList,
   monthsOfHouse,
@@ -131,72 +133,79 @@ function Header() {
   );
 }
 
+/** How long a skeleton waits before it shows (as `.skeleton-wait`): a fast load shows no grey. */
+const SKELETON_WAIT_MS = 150;
+
 /** The plan: what comes in, what the house costs, the mesadas it allows. */
 export function Plano() {
   const { householdId } = useHousehold();
   const { data, error, reload } = useEngineData(householdId);
+  // When the screen opened: the hero is uncovered with a mask only if a skeleton was seen before it.
+  const [openedAt] = useState(() => performance.now());
   if (!data || !householdId) {
     return (
       <div className="space-y-5">
         <Header />
-        <Loading error={error} />
+        <Loading error={error} onRetry={() => void reload()} />
       </div>
     );
   }
-  return <PlanoScreen data={data} householdId={householdId} reload={reload} />;
+  return <PlanoScreen data={data} householdId={householdId} reload={reload} openedAt={openedAt} />;
 }
 
-type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; error: string };
-
-/** Every write goes through here: one "A guardar… / Guardado" indicator, errors shown. */
+/**
+ * Every write goes through here, with the app's one toast: "Guardado" when
+ * it worked (or what is still to do), the error when it didn't. "A guardar…"
+ * shows only when a save takes long enough to be noticed.
+ */
 function useSaveStatus() {
-  const [state, setState] = useState<SaveState>({ kind: "idle" });
+  const toast = useToast();
   const pending = useRef(0);
-  const hide = useRef<number | undefined>();
-  const track = useCallback(async (fn: () => Promise<void>): Promise<boolean> => {
-    pending.current++;
-    window.clearTimeout(hide.current);
-    setState({ kind: "saving" });
-    try {
-      await fn();
-      pending.current--;
-      if (pending.current === 0) {
-        setState({ kind: "saved" });
-        hide.current = window.setTimeout(() => setState((s) => (s.kind === "saved" ? { kind: "idle" } : s)), 2000);
+  const slow = useRef<number | undefined>();
+  const slowShown = useRef(false);
+  const track = useCallback(
+    async (
+      fn: () => Promise<void>,
+      opts: {
+        /** The message once it worked (default "Guardado"); null: the screen already shows it. */
+        done?: () => string | null;
+        /** Offered with the error. */
+        retry?: () => void;
+      } = {},
+    ): Promise<boolean> => {
+      pending.current++;
+      if (pending.current === 1) {
+        window.clearTimeout(slow.current);
+        slowShown.current = false;
+        slow.current = window.setTimeout(() => {
+          slowShown.current = true;
+          toast({ message: "A guardar…", ms: 60000 });
+        }, 400);
       }
-      return true;
-    } catch (e) {
-      pending.current--;
-      setState({ kind: "error", error: errorMessage(e) });
-      return false;
-    }
-  }, []);
-  const dismiss = useCallback(() => setState({ kind: "idle" }), []);
-  return { state, track, dismiss };
-}
-
-function SaveToast({ state, onDismiss }: { state: SaveState; onDismiss: () => void }) {
-  if (state.kind === "idle") return null;
-  const cls =
-    state.kind === "error"
-      ? "bg-terracota text-creme dark:text-tinta"
-      : state.kind === "saved"
-        ? "bg-petroleo text-creme dark:text-tinta"
-        : "bg-tinta/80 text-creme dark:bg-creme/90 dark:text-tinta";
-  return (
-    <div className="fixed inset-x-0 bottom-20 z-30 flex justify-center px-4 pointer-events-none" role="status" aria-live="polite">
-      <div className={`pointer-events-auto max-w-sm rounded-full pl-4 ${state.kind === "error" ? "pr-1" : "pr-4"} py-1 min-h-10 text-sm shadow-card flex items-center gap-2 transition-colors duration-200 ${cls}`}>
-        <span className="min-w-0">
-          <Swap id={state.kind}>{state.kind === "saving" ? "A guardar…" : state.kind === "saved" ? "Guardado" : `Não consegui guardar: ${state.error}`}</Swap>
-        </span>
-        {state.kind === "error" && (
-          <button onClick={onDismiss} aria-label="Fechar" className="press shrink-0 w-9 h-9 rounded-full flex items-center justify-center">
-            <CloseIcon className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-    </div>
+      try {
+        await fn();
+        pending.current--;
+        if (pending.current === 0) {
+          window.clearTimeout(slow.current);
+          const message = opts.done ? opts.done() : "Guardado";
+          // "A guardar…" on screen is always replaced, so it never stays behind.
+          if (message || slowShown.current) toast({ message: message ?? "Guardado", ms: 2500 });
+        }
+        return true;
+      } catch (e) {
+        pending.current--;
+        if (pending.current === 0) window.clearTimeout(slow.current);
+        toast({
+          message: `Não consegui guardar: ${errorMessage(e)}`,
+          ms: 8000,
+          action: opts.retry ? { label: "Tentar outra vez", onClick: opts.retry } : undefined,
+        });
+        return false;
+      }
+    },
+    [toast],
   );
+  return { track };
 }
 
 /** One step of the plan: a line with its value, opening in place for the detail. */
@@ -254,15 +263,28 @@ function Check() {
   );
 }
 
-function PlanoScreen({ data, householdId, reload }: { data: EngineData; householdId: string; reload: () => Promise<void> }) {
+function PlanoScreen({
+  data,
+  householdId,
+  reload,
+  openedAt,
+}: {
+  data: EngineData;
+  householdId: string;
+  reload: () => Promise<void>;
+  openedAt: number;
+}) {
   const { hash } = useLocation();
   const view = useMemo(() => buildMonthsView(data), [data]);
   const members = data.members;
   const memberIds = useMemo(() => members.map((m) => m.id), [members]);
   const today = data.ctx.today;
   const current = view.current;
-  const status = useSaveStatus();
-  const { track } = status;
+  const { track } = useSaveStatus();
+  /** Whether the plan has changes to apply ("Atualizar o plano"), as last drawn. */
+  const pendingApplyRef = useRef(false);
+  /** "Pôr o plano em vigor" is running: what it saves first needs no toast of its own. */
+  const activatingRef = useRef(false);
 
   // ── The plan: the server's copy plus the changes made here ────────────────
   // Only what changed here is saved (on top of the server's plan), so the
@@ -329,20 +351,28 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
       if (isEmptyPatch(patch)) return true;
       edits.current = {};
       sending.current = patch;
-      return track(async () => {
-        let saved: PlanSettings;
-        try {
-          saved = await savePlan(householdId, patch, fill);
-        } catch (e) {
-          // Kept for the next try (with the next change, or on leaving).
-          edits.current = mergePatch(patch, edits.current);
+      return track(
+        async () => {
+          let saved: PlanSettings;
+          try {
+            saved = await savePlan(householdId, patch, fill);
+          } catch (e) {
+            // Kept for the next try (with the next change, on leaving, or "Tentar outra vez").
+            edits.current = mergePatch(patch, edits.current);
+            sending.current = {};
+            refresh();
+            throw e;
+          }
           sending.current = {};
-          refresh();
-          throw e;
-        }
-        sending.current = {};
-        await written(saved);
-      });
+          await written(saved);
+        },
+        {
+          // Saved, but Este mês still counts on the old mesadas until the plan is updated.
+          done: () =>
+            activatingRef.current ? null : pendingApplyRef.current ? "Rascunho guardado: falta atualizar o plano." : "Guardado",
+          retry: () => void flush(),
+        },
+      );
     });
   }, [fill, householdId, onChain, track, written]);
 
@@ -411,6 +441,8 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
   // So her part is not a value to set: the plan counts on her Duet average
   // over the last 12 complete months (this month's receipts so far are for
   // the rest of it). undefined: loading; null: Duet not set up.
+  // Everything counted with her (the mesada possível, the folga, the next
+  // months) waits for it, so nothing shows a wrong number or a false alarm.
   const duetFirst = addMonth(current, -12);
   const [duetRes, setDuetRes] = useState<DuetReceipt[] | null | undefined>(undefined);
   useEffect(() => {
@@ -431,8 +463,8 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
   const joanaTable = useMemo(() => joanaRows(joana, duet, view.closed, duetFirst), [joana, duet, view, duetFirst]);
   const weakestMonth = joanaTable.find((r) => r.weakest)?.month ?? null;
   const { waivers } = useJoanaWaivers(householdId);
-  // The coming months: what is already booked on Duet (the events' values).
-  const [booked, setBooked] = useState<Record<string, number>>({});
+  // The coming months: what is already booked on Duet (the events' values; undefined: loading).
+  const [booked, setBooked] = useState<Record<string, number> | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     void loadDuetEvents(`${addMonth(current, 1)}-01`, lastDayOf(addMonth(current, 6))).then((r) => {
@@ -443,6 +475,9 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
     };
   }, [current]);
 
+  const duetLoading = duetRes === undefined;
+  // The next months also need what is booked on Duet and what was marked as not owed.
+  const projLoading = duetLoading || booked === undefined || waivers === null;
   const totals = useMemo(
     () => planTotals(data.incomes, categories, plan, memberIds, joana.average ?? 0),
     [data.incomes, categories, plan, memberIds, joana.average],
@@ -509,10 +544,10 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
   );
   // Joana in each coming month: what is already booked on Duet, or her average.
   const proj = useMemo(
-    () => [rest, ...projection(current, 6, rest.saldoFim, data.incomes, totals, plan, memberIds, joanaForMonth(booked, totals.J))],
+    () => [rest, ...projection(current, 6, rest.saldoFim, data.incomes, totals, plan, memberIds, joanaForMonth(booked ?? {}, totals.J))],
     [rest, current, data.incomes, totals, plan, memberIds, booked],
   );
-  const firstLow = proj.find((p) => p.baixo);
+  const firstLow = projLoading ? undefined : proj.find((p) => p.baixo);
 
   // Mesadas: one value for both, or one each.
   const common = commonMesada(plan, memberIds);
@@ -537,19 +572,36 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
     [plan, members, data.mesadaMonths, current],
   );
   const pendingApply = plan.active && !activating && unapplied.length > 0;
+  pendingApplyRef.current = pendingApply;
+  // The list stays while its box closes (after "Atualizar o plano").
+  const lastUnapplied = useRef(unapplied);
+  if (unapplied.length > 0) lastUnapplied.current = unapplied;
+  const shownUnapplied = lastUnapplied.current;
+  /** Applied on this visit: the button stays (it said so), so nothing under it moves up. */
+  const [appliedHere, setAppliedHere] = useState(false);
+  // With the plan in force and nothing changed there is nothing to update.
+  const showApply = !plan.active || pendingApply || activating || appliedHere;
 
   // On the plan's chain: the changes typed before go first, and the ones typed
   // while it runs are saved after it (on top of what it saved).
   async function activate() {
+    const wasActive = plan.active;
     setActivating(true);
+    activatingRef.current = true;
     void flush();
     const ok = await onChain(() =>
-      track(async () => {
-        await written(await putPlanInPlace(householdId, latest.current, members, fill));
-      }),
+      track(
+        async () => {
+          await written(await putPlanInPlace(householdId, latest.current, members, fill));
+        },
+        // Also replaces a "Rascunho guardado" still on screen.
+        { done: () => (wasActive ? "Plano atualizado: Este mês já conta com os valores novos." : "O plano está em vigor.") },
+      ),
     );
+    activatingRef.current = false;
     setActivating(false);
     if (ok) {
+      setAppliedHere(true);
       setJustApplied(true);
       setBankOpen(true);
       fireApplyPulse();
@@ -564,10 +616,22 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
 
   // ── Opening the steps (one at a time) and links like /plano#mesadas ───────
   const [openStep, setOpenStep] = useState<string | null>(null);
+  const openStepRef = useRef(openStep);
+  openStepRef.current = openStep;
   const toggle = (id: string) => setOpenStep((o) => (o === id ? null : id));
   const show = useCallback((id: string, behavior: ScrollBehavior = "smooth") => {
-    if (STEP_IDS.includes(id)) setOpenStep(id);
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior, block: "start" }));
+    const before = openStepRef.current;
+    const isStep = STEP_IDS.includes(id);
+    if (isStep) setOpenStep(id);
+    const go = () =>
+      document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : behavior, block: "start" });
+    // A step open above the target closes as it opens (one at a time, 300 ms):
+    // scrolling before that ends would aim at where the target was.
+    const a = before && before !== id && isStep ? document.getElementById(before) : null;
+    const b = document.getElementById(id);
+    const above = !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (above && !reducedMotion()) window.setTimeout(go, 320);
+    else requestAnimationFrame(go);
   }, []);
   // The steps only exist once the data is here.
   useEffect(() => {
@@ -604,7 +668,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
         ? "Atualizar o plano"
         : `Pôr o plano em vigor a ${monthDay(plan.start_month, "first")}`;
   const diaNotes = [
-    coverNames.length > 0 && `Sem ${coverNames.join(", ")}, que passa para a mesada`,
+    coverNames.length > 0 && `Sem ${listText(coverNames)}, que ${coverNames.length > 1 ? "passam" : "passa"} para a mesada`,
     totals.A > 0 && `Com ${formatEuros(totals.A)} do trabalho da Joana`,
   ].filter((t): t is string => !!t);
   const diaSub = !steps.dia
@@ -618,6 +682,49 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
       : undefined;
   const extrasLabel = EXTRAS.find((o) => o.value === plan.extras_rule)?.label;
 
+  // While Duet is still answering, skeletons stand where the numbers counted
+  // with Joana go. They wait as long as the screen's own skeleton, from when
+  // the screen opened, so a fast answer shows no grey at all.
+  const [waitStyle] = useState(() => ({ animationDelay: `${Math.max(0, SKELETON_WAIT_MS - (performance.now() - openedAt))}ms` }));
+  // The mesada possível needs Joana; "what is missing" doesn't.
+  const heroReady = !steps.ready || !duetLoading;
+  // Uncovered with a mask only when it comes after a skeleton that was seen (decided once).
+  const heroReveal = useRef<boolean | null>(null);
+  if (heroReady && heroReveal.current === null) heroReveal.current = performance.now() - openedAt > SKELETON_WAIT_MS;
+  const hero = steps.ready ? (
+    <>
+      <p className={`font-display leading-none tnum ${heroCents < 0 ? "text-terracota" : ""}`}>
+        {heroCents > 0 && <span className={`text-3xl mr-2 ${muted}`}>até</span>}
+        <Eur cents={heroCents} className="text-[4.25rem]" />
+      </p>
+      <p className="mt-3 text-lg leading-snug">
+        {totals.D > 0
+          ? "É a mesada que cada um pode ter por mês, depois da casa e da poupança."
+          : "É o que falta por mês para pagar a casa e a poupança, antes de qualquer mesada."}
+      </p>
+    </>
+  ) : (
+    <>
+      <p className="font-display text-4xl leading-tight">Ainda não dá para saber a mesada possível.</p>
+      <p className={`mt-2 text-lg leading-snug ${muted}`}>
+        Falta preencher{" "}
+        {missing.map((m, i) => (
+          <span key={m.id}>
+            {i > 0 && (i === missing.length - 1 ? " e " : ", ")}
+            {/* Inside a sentence: the padding makes a 40px target without moving the line. */}
+            <button
+              className="py-2 -my-2 font-medium text-petroleo underline underline-offset-4 decoration-petroleo/40"
+              onClick={() => show(m.id)}
+            >
+              {m.text}
+            </button>
+          </span>
+        ))}
+        .
+      </p>
+    </>
+  );
+
   return (
     <div className="space-y-10">
       <div className="space-y-8">
@@ -625,43 +732,25 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
 
         {/* ── The one thing: how much each can take per month ─────────────── */}
         <section ref={heroRef} id="decisao" className="scroll-mt-16">
-          <Reveal>
-            {steps.ready ? (
-              <>
-                <p className={`font-display leading-none tnum ${heroCents < 0 ? "text-terracota" : ""}`}>
-                  {heroCents > 0 && <span className={`text-3xl mr-2 ${muted}`}>até</span>}
-                  <Eur cents={heroCents} className="text-[4.25rem]" />
-                </p>
-                <p className="mt-3 text-lg leading-snug">
-                  {totals.D > 0
-                    ? "É a mesada que cada um pode ter por mês, depois da casa e da poupança."
-                    : "É o que falta por mês para pagar a casa e a poupança, antes de qualquer mesada."}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="font-display text-4xl leading-tight">Ainda não dá para saber a mesada possível.</p>
-                <p className={`mt-2 text-lg leading-snug ${muted}`}>
-                  Falta preencher{" "}
-                  {missing.map((m, i) => (
-                    <span key={m.id}>
-                      {i > 0 && (i === missing.length - 1 ? " e " : ", ")}
-                      <button className="font-medium text-petroleo underline underline-offset-4 decoration-petroleo/40" onClick={() => show(m.id)}>
-                        {m.text}
-                      </button>
-                    </span>
-                  ))}
-                  .
-                </p>
-              </>
-            )}
-          </Reveal>
+          {!heroReady ? (
+            <div className="skeleton-wait" style={waitStyle} role="status" aria-label="A calcular a mesada possível">
+              <Skeleton className="h-[4.25rem] w-60" />
+              <div className="mt-3">
+                <div className="h-[1.547rem] flex items-center">
+                  <Skeleton className="h-4 w-full max-w-[19rem]" />
+                </div>
+                <div className="h-[1.547rem] flex items-center">
+                  <Skeleton className="h-4 w-44" />
+                </div>
+              </div>
+            </div>
+          ) : heroReveal.current ? (
+            <Reveal>{hero}</Reveal>
+          ) : (
+            <div>{hero}</div>
+          )}
           <div className="mt-3">
-            {pendingApply ? (
-              <button onClick={() => show("mesadas")} className="press-row min-h-10 text-left text-sm font-medium text-amber-800 dark:text-amber-300">
-                Há alterações por aplicar: Este mês ainda conta com os valores antigos.
-              </button>
-            ) : plan.active ? (
+            {plan.active ? (
               <p className={`inline-block rounded-lg text-sm ${muted} ${statusPulse}`}>
                 <span className="font-medium text-petroleo">Em vigor</span> {current >= plan.start_month ? "desde" : "a partir de"}{" "}
                 {startLabel(plan.start_month)}.
@@ -723,95 +812,135 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
 
           {totals.mesadasTotal > 0 && (
             <div className="space-y-1">
-              <p className={`text-lg font-medium ${totals.folga >= 0 ? "text-petroleo" : "text-terracota"}`}>
-                {totals.folga >= 0 ? (
-                  <>
-                    Folga: <Eur cents={totals.folga} signed />
-                    /mês
-                  </>
-                ) : (
-                  <>
-                    O plano não fecha: faltam <Eur cents={-totals.folga} />
-                    /mês
-                  </>
-                )}
-              </p>
-              {totals.J > 0 && joana.weakest != null && joana.weakest < totals.J && (
-                <p className={`text-sm ${muted}`}>
-                  Num mês fraco da Joana ({formatEuros(joana.weakest)}): {folgaRisk(totals.folga - (totals.J - joana.weakest))}.
-                </p>
+              {duetLoading ? (
+                // The folga and Joana's lines, about their size.
+                <div className="space-y-1 skeleton-wait" style={waitStyle} role="status" aria-label="A ver a Duet">
+                  <div className="h-7 flex items-center">
+                    <Skeleton className="h-5 w-48" />
+                  </div>
+                  {["w-64", "w-72", "w-32"].map((w) => (
+                    <div key={w} className="h-5 flex items-center">
+                      <Skeleton className={`h-3.5 ${w}`} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <p className={`text-lg font-medium ${totals.folga >= 0 ? "text-petroleo" : "text-terracota"}`}>
+                    {totals.folga >= 0 ? (
+                      <>
+                        Folga: <Eur cents={totals.folga} signed />
+                        /mês
+                      </>
+                    ) : (
+                      <>
+                        O plano não fecha: faltam <Eur cents={-totals.folga} />
+                        /mês
+                      </>
+                    )}
+                  </p>
+                  {totals.J > 0 && joana.weakest != null && joana.weakest < totals.J && (
+                    <p className={`text-sm ${muted}`}>
+                      Num mês fraco da Joana ({formatEuros(joana.weakest)}): {folgaRisk(totals.folga - (totals.J - joana.weakest))}.
+                    </p>
+                  )}
+                  {totals.J > 0 && <p className={`text-sm ${muted}`}>Num mês sem eventos: {folgaRisk(totals.folgaSemJoana)}.</p>}
+                </>
               )}
-              {totals.J > 0 && <p className={`text-sm ${muted}`}>Num mês sem eventos: {folgaRisk(totals.folgaSemJoana)}.</p>}
               {coverNames.length > 0 && (
                 <p className={`text-sm ${muted}`}>
-                  A mesada passa a pagar {coverNames.join(", ")} (em média {formatEuros(coveredMean(view.averages, covers))}/mês).
+                  A mesada passa a pagar {listText(coverNames)} (em média {formatEuros(coveredMean(view.averages, covers))}/mês).
                 </p>
               )}
             </div>
           )}
 
-          {pendingApply && (
-            <div className="rounded-2xl bg-amber-500/10 p-4 space-y-2">
-              <p className="text-sm font-medium text-amber-800 dark:text-amber-200">Alterações por aplicar</p>
-              <ul className="space-y-1.5 text-sm">
-                {unapplied.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-              <p className={`text-xs ${muted}`}>Até carregares em «Atualizar o plano», Este mês e os avisos continuam com os valores antigos.</p>
-            </div>
-          )}
+          {/* The action first, so it stays in view right after an edit; what it applies goes under it.
+              These come and go in place; the spacing is inside each, so a closed one leaves no gap. */}
+          <div className="!mt-0">
+            <Expand open={showApply}>
+              <div className="pt-5 space-y-2">
+                <button
+                  className={`${applyPrimary ? "btn-primary" : "btn-ghost"} w-full min-h-[3.25rem] text-base ${applyPulse}`}
+                  disabled={activating || totals.mesadasTotal === 0 || duetLoading}
+                  onClick={() => void activate()}
+                >
+                  <Swap id={applyLabel}>
+                    <span className="inline-flex items-center gap-2">
+                      {justApplied && <Check />}
+                      {applyLabel}
+                    </span>
+                  </Swap>
+                </button>
+                {totals.mesadasTotal === 0 && <p className={`text-xs ${faint}`}>Escolhe primeiro a mesada de cada um.</p>}
+              </div>
+            </Expand>
 
-          <div className="space-y-2">
-            <button
-              className={`${applyPrimary ? "btn-primary" : "btn-ghost"} w-full min-h-[3.25rem] text-base ${applyPulse}`}
-              disabled={activating || totals.mesadasTotal === 0}
-              onClick={() => void activate()}
-            >
-              <Swap id={applyLabel}>
-                <span className="inline-flex items-center gap-2">
-                  {justApplied && <Check />}
-                  {applyLabel}
-                </span>
-              </Swap>
-            </button>
-            {totals.mesadasTotal === 0 && <p className={`text-xs ${faint}`}>Escolhe primeiro a mesada de cada um.</p>}
-          </div>
-
-          {plan.active && !pendingApply && (
-            <div className="border-b border-areia/70 dark:border-white/10">
-              <button
-                type="button"
-                aria-expanded={bankOpen}
-                onClick={() => setBankOpen((o) => !o)}
-                className="press-row w-full min-h-[3.5rem] py-3 flex items-center gap-3 text-left select-none"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">O que mudar no banco</span>
-                  <span className={`block text-xs ${faint}`}>Até {monthDay(plan.start_month, "first")}</span>
-                </span>
-                <Chevron open={bankOpen} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
-              </button>
-              <Expand open={bankOpen}>
-                <div className="pb-4 space-y-3">
-                  <ul className={`${rows} text-sm`}>
-                    {mesadaChecklist(plan, members).map((t) => (
-                      <li key={t} className="py-2">
-                        {t}
-                      </li>
+            <Expand open={pendingApply}>
+              <div className="pt-5">
+                <div className="rounded-2xl bg-amber-500/10 p-4 space-y-2">
+                  <p className="text-sm font-medium text-amber-800 dark:text-amber-200">Alterações por aplicar</p>
+                  <ul className="space-y-1.5 text-sm">
+                    {shownUnapplied.map((t) => (
+                      <li key={t}>{t}</li>
                     ))}
                   </ul>
-                  <p className={`text-xs ${muted}`}>O que cada um tirar além da mesada aparece como «além da mesada».</p>
+                  <p className={`text-xs ${muted}`}>Até carregares em «Atualizar o plano», Este mês e os avisos continuam com os valores antigos.</p>
                 </div>
-              </Expand>
-            </div>
-          )}
+              </div>
+            </Expand>
+
+            <Expand open={plan.active && !pendingApply}>
+              <div className="pt-5">
+                <div className="border-b border-areia/70 dark:border-white/10">
+                  <button
+                    type="button"
+                    aria-expanded={bankOpen}
+                    onClick={() => setBankOpen((o) => !o)}
+                    className="press-row w-full min-h-[3.5rem] py-3 flex items-center gap-3 text-left select-none"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">O que mudar no banco</span>
+                      <span className={`block text-xs ${faint}`}>
+                        {current < plan.start_month ? `Até ${monthDay(plan.start_month, "first")}` : "As transferências automáticas de cada um"}
+                      </span>
+                    </span>
+                    <Chevron open={bankOpen} className="w-4 h-4 text-tinta/60 dark:text-creme/50" />
+                  </button>
+                  <Expand open={bankOpen}>
+                    <div className="pb-4 space-y-3">
+                      <ul className={`${rows} text-sm`}>
+                        {mesadaChecklist(plan, members).map((t) => (
+                          <li key={t} className="py-2">
+                            {t}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className={`text-xs ${muted}`}>O que cada um tirar além da mesada aparece como «além da mesada».</p>
+                    </div>
+                  </Expand>
+                </div>
+              </div>
+            </Expand>
+          </div>
         </section>
       </div>
 
       {/* ── The steps that feed the number ─────────────────────────────────── */}
       <Section title="De onde vem a mesada">
-        {totals.R + totals.J > 0 && (
+        {duetLoading && totals.R > 0 ? (
+          <div className="mb-3 skeleton-wait" style={waitStyle} role="status" aria-label="A ver a Duet">
+            <p className={`mb-2 text-xs ${faint}`}>Para onde vai o que entra num mês</p>
+            <Skeleton className="h-3 w-full rounded-full" />
+            <div className="mt-2 space-y-1">
+              {["w-full max-w-[20rem]", "w-72", "w-36"].map((w) => (
+                <div key={w} className="h-4 flex items-center">
+                  <Skeleton className={`h-3 ${w}`} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : !duetLoading && totals.R + totals.J > 0 && (
           <div className="mb-3">
             <p className={`mb-2 text-xs ${faint}`}>Para onde vai o que entra num mês</p>
             <StackedBar
@@ -908,7 +1037,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
             id="joana"
             title="Joana"
             sub={duetRes === undefined ? "A ver a Duet…" : joana.average == null ? "Sem dados da Duet" : "Média na Duet"}
-            value={<Eur cents={totals.J} signed />}
+            value={duetLoading ? <Skeleton className="h-4 w-16" /> : <Eur cents={totals.J} signed />}
             open={openStep === "joana"}
             onToggle={() => toggle("joana")}
           >
@@ -1113,7 +1242,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
 
           <div className="py-3 pr-7 flex items-center justify-between gap-3 font-semibold">
             <span>Para as mesadas</span>
-            <Eur cents={totals.D} tone={totals.D < 0 ? "neg" : "none"} />
+            {duetLoading ? <Skeleton className="h-4 w-20" /> : <Eur cents={totals.D} tone={totals.D < 0 ? "neg" : "none"} />}
           </div>
 
           <Step
@@ -1204,7 +1333,7 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
                 ? `A partir do saldo de hoje (${formatEuros(data.balanceCents)}) e do que ainda falta entrar e sair em ${monthName(current)}.`
                 : `Sem saldo do banco ainda: começa em 0 € (mais o que ainda falta entrar e sair em ${monthName(current)}).`}
             </p>
-            <table className="w-full table-fixed text-xs">
+            <table className="w-full table-fixed text-xs" aria-busy={projLoading}>
               <colgroup>
                 <col className="w-[17%]" />
                 <col />
@@ -1222,25 +1351,41 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
                 </tr>
               </thead>
               <tbody>
-                {proj.map((p, i) => (
-                  <tr
-                    key={p.month}
-                    className={`border-t border-areia/70 dark:border-white/10 ${p.baixo ? "bg-amber-500/10 text-amber-800 dark:text-amber-200" : ""}`}
-                  >
-                    <td className="py-2 pl-1 leading-tight">
-                      {projMonthLabel(p.month)}
-                      {i === 0 && <span className={`block text-[10px] ${faint}`}>o resto</span>}
-                    </td>
-                    <td className="py-2 text-right tnum">{formatEuros(p.entra)}</td>
-                    <td className="py-2 text-right tnum">{formatEuros(p.sai)}</td>
-                    <td className="py-2 text-right tnum">
-                      <Eur cents={p.sobra} signed tone={p.baixo ? "none" : p.sobra < 0 ? "neg" : "none"} />
-                    </td>
-                    <td className="py-2 pr-1 text-right tnum font-medium">
-                      <Eur cents={p.saldoFim} />
-                    </td>
-                  </tr>
-                ))}
+                {projLoading
+                  ? proj.map((p, i) => (
+                      <tr key={p.month} className="border-t border-areia/70 dark:border-white/10">
+                        <td className="py-2 pl-1 leading-tight">
+                          {projMonthLabel(p.month)}
+                          {i === 0 && <span className={`block text-[10px] ${faint}`}>o resto</span>}
+                        </td>
+                        {[0, 1, 2, 3].map((c) => (
+                          <td key={c} className={`py-2 ${c === 3 ? "pr-1" : ""}`}>
+                            <div className="skeleton-wait" style={waitStyle}>
+                              <Skeleton className="ml-auto h-3 w-10" />
+                            </div>
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  : proj.map((p, i) => (
+                      <tr
+                        key={p.month}
+                        className={`border-t border-areia/70 dark:border-white/10 ${p.baixo ? "bg-amber-500/10 text-amber-800 dark:text-amber-200" : ""}`}
+                      >
+                        <td className="py-2 pl-1 leading-tight">
+                          {projMonthLabel(p.month)}
+                          {i === 0 && <span className={`block text-[10px] ${faint}`}>o resto</span>}
+                        </td>
+                        <td className="py-2 text-right tnum">{formatEuros(p.entra)}</td>
+                        <td className="py-2 text-right tnum">{formatEuros(p.sai)}</td>
+                        <td className="py-2 text-right tnum">
+                          <Eur cents={p.sobra} signed tone={p.baixo ? "none" : p.sobra < 0 ? "neg" : "none"} />
+                        </td>
+                        <td className="py-2 pr-1 text-right tnum font-medium">
+                          <Eur cents={p.saldoFim} />
+                        </td>
+                      </tr>
+                    ))}
               </tbody>
             </table>
             {firstLow && (
@@ -1281,43 +1426,45 @@ function PlanoScreen({ data, householdId, reload }: { data: EngineData; househol
             if (index >= 0) setLeaving({ income: data.incomes[index], index });
           }}
         />
-        <SaveToast state={status.state} onDismiss={status.dismiss} />
-        <button
-          onClick={() => show("decisao")}
-          aria-hidden={!heroHidden}
-          tabIndex={heroHidden ? 0 : -1}
-          className={`fixed inset-x-0 top-0 z-30 bg-creme/95 dark:bg-tinta/95 backdrop-blur border-b border-areia/70 dark:border-white/10 transition-transform duration-200 motion-reduce:transition-none ${
-            heroHidden ? "translate-y-0" : "-translate-y-full pointer-events-none"
-          }`}
-          style={{ paddingTop: "env(safe-area-inset-top)", transitionTimingFunction: EASE }}
-        >
-          <div className="max-w-xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate text-left">
-              {steps.ready && totals.D > 0 ? (
-                <>
-                  Mesada possível: até <Eur cents={totals.mesadaPossivel} className="font-semibold" /> cada
-                </>
-              ) : (
-                <>
-                  Para as mesadas <Eur cents={totals.D} className="font-semibold" />
-                </>
-              )}
-            </span>
-            {totals.mesadasTotal > 0 && (
-              <span className={`shrink-0 tnum ${totals.folga >= 0 ? "text-petroleo" : "text-terracota"}`}>
-                {totals.folga >= 0 ? (
+        {/* Counted with Joana: only once Duet has answered, so it never slides in with a wrong number. */}
+        {!duetLoading && (
+          <button
+            onClick={() => show("decisao")}
+            aria-hidden={!heroHidden}
+            tabIndex={heroHidden ? 0 : -1}
+            className={`fixed inset-x-0 top-0 z-30 bg-creme/95 dark:bg-tinta/95 backdrop-blur border-b border-areia/70 dark:border-white/10 transition-transform duration-200 motion-reduce:transition-none ${
+              heroHidden ? "translate-y-0" : "-translate-y-full pointer-events-none"
+            }`}
+            style={{ paddingTop: "env(safe-area-inset-top)", transitionTimingFunction: EASE }}
+          >
+            <div className="max-w-xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate text-left">
+                {steps.ready && totals.D > 0 ? (
                   <>
-                    Folga <Eur cents={totals.folga} signed />
+                    Mesada possível: até <Eur cents={totals.mesadaPossivel} className="font-semibold" /> cada
                   </>
                 ) : (
                   <>
-                    Faltam <Eur cents={-totals.folga} />
+                    Para as mesadas <Eur cents={totals.D} className="font-semibold" />
                   </>
                 )}
               </span>
-            )}
-          </div>
-        </button>
+              {totals.mesadasTotal > 0 && (
+                <span className={`shrink-0 tnum ${totals.folga >= 0 ? "text-petroleo" : "text-terracota"}`}>
+                  {totals.folga >= 0 ? (
+                    <>
+                      Folga <Eur cents={totals.folga} signed />
+                    </>
+                  ) : (
+                    <>
+                      Faltam <Eur cents={-totals.folga} />
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { addMonth, matchingCredits, monthDiff, nextDueMonth, type Credit, type I
 import { incomeKind, type IncomeKind } from "@/lib/month";
 import { formatCents, formatMonth, parseCents } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
-import { KIND_LABELS } from "@/lib/planView";
+import { KIND_LABELS, listText } from "@/lib/planView";
 
 export const FREQ: { every: number; label: string }[] = [
   { every: 1, label: "Todos os meses" },
@@ -50,9 +50,6 @@ export function amountText(i: { amount_cents: number; parts: number }) {
     : formatCents(i.amount_cents);
 }
 
-/** "a, b e c". */
-const listText = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
-
 export function IncomeSheet({
   draft,
   householdId,
@@ -86,9 +83,12 @@ export function IncomeSheet({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The sheet keeps the last draft while it slides away.
+  const [shown, setShown] = useState<IncomeDraft | null>(draft);
 
   useEffect(() => {
     if (!draft) return;
+    setShown(draft);
     setLabel(draft.label);
     setKind(draft.kind ?? (draft.label ? incomeKind({ label: draft.label, kind: null }) : "outra"));
     setKindTouched(!!draft.kind);
@@ -110,7 +110,8 @@ export function IncomeSheet({
     [keyword, amountCents, parts, dayN, credits],
   );
 
-  if (!draft) return null;
+  const d = draft ?? shown;
+  if (!d) return null;
   // Months the next one can be in, given the frequency.
   const nextOptions = Array.from({ length: every }, (_, i) => addMonth(month, i));
 
@@ -159,11 +160,11 @@ export function IncomeSheet({
       anchor_month: `${next}-01`,
       match_text: keyword,
     };
-    return run(() => (draft.id ? updateIncome(draft.id, input) : createIncome(householdId, input)), draft.id);
+    return run(() => (d.id ? updateIncome(d.id, input) : createIncome(householdId, input)), d.id);
   };
 
   return (
-    <Sheet open={!!draft} onClose={onClose} title={draft.id ? "Entrada prevista" : "Nova entrada prevista"}>
+    <Sheet open={!!draft} onClose={onClose} title={d.id ? "Entrada prevista" : "Nova entrada prevista"}>
       <div className="space-y-4">
         <div>
           <label className="label" htmlFor="inc-label">Nome</label>
@@ -293,14 +294,14 @@ export function IncomeSheet({
 
         {error && <p className="text-sm text-terracota">{error}</p>}
 
-        {draft.id && (
+        {d.id && (
           <div className="pt-2 border-t border-areia/50 dark:border-white/5">
             {!confirmDelete ? (
               <button className="press min-h-10 -ml-1 px-1 text-sm font-medium text-terracota" onClick={() => setConfirmDelete(true)}>
                 Apagar…
               </button>
             ) : (
-              <button className="btn-ghost w-full text-terracota swap-in" disabled={busy} onClick={() => void remove(draft.id!)}>
+              <button className="btn-ghost w-full text-terracota swap-in" disabled={busy} onClick={() => void remove(d.id!)}>
                 {busy ? "A apagar…" : "Confirmar: apagar esta entrada prevista"}
               </button>
             )}

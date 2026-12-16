@@ -16,6 +16,7 @@ import {
   incomeCredits,
   joanaForMonth,
   joanaRows,
+  listText,
   mesadaChecklist,
   monthsList,
   monthsOfHouse,
@@ -97,7 +98,11 @@ describe("text helpers", () => {
     expect(monthsList(["2026-08", "2026-09"], true)).toBe("agosto e setembro");
     expect(projMonthLabel("2026-11")).toBe("Nov");
     expect(projMonthLabel("2027-01")).toBe("Jan 2027");
-    expect(startLabel("2026-12")).toBe("dezembro 2026");
+    expect(startLabel("2026-12")).toBe("dezembro de 2026");
+    expect(listText([])).toBe("");
+    expect(listText(["Nutrição"])).toBe("Nutrição");
+    expect(listText(["Nutrição", "Roupa"])).toBe("Nutrição e Roupa");
+    expect(listText(["A", "B", "C"])).toBe("A, B e C");
     expect(ofName("João")).toBe("do João");
     expect(ofName("Joana")).toBe("da Joana");
     expect(theName("Joana")).toBe("a Joana");
@@ -358,6 +363,21 @@ describe("the projection's first month: the rest of this one", () => {
     expect(r({ joanaDuet: null })).toBeUndefined();
     // Before November, never (it is not a debt).
     expect(rest({ joanaDuet: 500000 }).toCome.find((l) => l.label.startsWith("Joana"))).toBeUndefined();
+  });
+
+  it("a bank movement still pending has still to leave the (booked) balance, as on Este mês", () => {
+    const withPending = [
+      ...oct,
+      t("2026-10-20", -1300, "COMPRA PINGO DOCE", "sup", { status: "provisorio" }),
+      // Booked already, or an Apple Pay note: not pending in the bank.
+      t("2026-10-19", -900, "COMPRA LIDL", "sup", { status: "confirmado" }),
+    ];
+    const r = rest({ txs: withPending });
+    expect(r.toGo).toContainEqual({ label: "Pagamentos pendentes no banco", cents: 1300 });
+    expect(r.saldoFim).toBe(rest().saldoFim - 1300);
+    // One coming in, pending too.
+    const inn = rest({ txs: [...oct, t("2026-10-20", 2500, "DEVOLUCAO", null, { status: "provisorio" })] });
+    expect(inn.toCome).toContainEqual({ label: "Entradas pendentes no banco", cents: 2500 });
   });
 
   it("a month's own mesada (pinned) counts, and a low end is flagged", () => {
