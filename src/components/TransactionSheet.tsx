@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Sheet } from "./Sheet";
 import { CategoryPicker } from "./CategoryPicker";
 import { Skeleton } from "./kit";
@@ -6,7 +6,7 @@ import { Expand, Swap, usePulse } from "./motion";
 import { useToast } from "./Toast";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
-import { setCategory, setNote, setPontual } from "@/data/transactions";
+import { restoreFiling, setCategory, setNote, setPontual } from "@/data/transactions";
 import { learnKeywordRule, previewKeyword } from "@/data/rules";
 import { supabase } from "@/lib/supabase";
 import { displayMerchant, isUsableKeyword, normalizeKeyword, suggestRuleKeyword } from "@shared/categorize";
@@ -15,6 +15,7 @@ import { rowTitle, transferTargets } from "@/lib/triage";
 import { formatSigned, formatDate } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
 import type { TransactionSource } from "@/lib/types";
+import type { FilingChange } from "@/lib/restore";
 
 /** What the sheet needs of a movement (an engine row or a full Transaction). */
 export interface SheetTx {
@@ -116,11 +117,15 @@ export function TransactionSheet({
   tx,
   onClose,
   onSaved,
+  onRestored,
   members = [],
 }: {
   tx: SheetTx | null;
   onClose: () => void;
+  /** After a save, and after its "Anular" (reload what is shown). */
   onSaved: () => void | Promise<void>;
+  /** "Anular" put these movements back as they were (before onSaved runs). */
+  onRestored?: (ids: string[]) => void;
   /** For the quick "Para o João / Para a Joana" buttons on a transfer. */
   members?: SuggestMember[];
 }) {
@@ -137,19 +142,19 @@ export function TransactionSheet({
   const [preview, setPreview] = useState<{ keyword: string; matches: number; willChange: number } | "error" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The sheet keeps the last movement while it slides away.
+  const [shown, setShown] = useState<SheetTx | null>(tx);
 
-  useEffect(() => {
-    setCategoryId(tx?.category_id ?? null);
-    setPontualOn(!!tx?.pontual);
+  // Set before the sheet is drawn, so it never shows the last movement's choices.
+  useLayoutEffect(() => {
+    if (!tx) return;
+    setShown(tx);
+    setCategoryId(tx.category_id ?? null);
+    setPontualOn(!!tx.pontual);
     setApplyAlways(false);
-    setKeyword(suggestRuleKeyword(tx?.description_raw ?? null));
+    setKeyword(suggestRuleKeyword(tx.description_raw ?? null));
     setPreview(null);
     setError(null);
-    if (!tx) {
-      setStored(null);
-      setNoteText("");
-      return;
-    }
     if (tx.note !== undefined) {
       setStored({ note: tx.note ?? "", merchant: tx.merchant_clean ?? null });
       setNoteText(tx.note ?? "");
@@ -199,20 +204,21 @@ export function TransactionSheet({
 
   const quick = useMemo(() => transferTargets(categories, members), [categories, members]);
 
-  if (!tx) return null;
+  const t = tx ?? shown;
+  if (!t) return null;
 
-  const merchant = stored?.merchant || tx.merchant_clean || displayMerchant(tx.description_raw);
-  const title = stored?.merchant || tx.merchant_clean || rowTitle(tx.description_raw) || "Movimento";
-  const credit = tx.amount_cents > 0;
-  const suggested = !!tx.category_id && SUGGESTED.has(tx.category_source ?? "");
-  const categoryChanged = categoryId !== (tx.category_id ?? null);
-  const pontualChanged = pontual !== !!tx.pontual;
+  const merchant = stored?.merchant || t.merchant_clean || displayMerchant(t.description_raw);
+  const title = stored?.merchant || t.merchant_clean || rowTitle(t.description_raw) || "Movimento";
+  const credit = t.amount_cents > 0;
+  const suggested = !!t.category_id && SUGGESTED.has(t.category_source ?? "");
+  const categoryChanged = categoryId !== (t.category_id ?? null);
+  const pontualChanged = pontual !== !!t.pontual;
   // "Aplicar sempre" when choosing (or confirming a suggested) category.
   const canRule = !!categoryId && !!merchant && (categoryChanged || suggested);
   // "Aplicar sempre" is only saved once the count shown is for this keyword.
   const previewFresh = preview != null && preview !== "error" && preview.keyword === normalizeKeyword(keyword);
   const ruleBlocked = applyAlways && canRule && (!isUsableKeyword(keyword) || !previewFresh);
-  const current = tx.category_id ? categoriesById.get(tx.category_id) : undefined;
+  const current = t.category_id ? categoriesById.get(t.category_id) : undefined;
   const nameOf = (id: string | null) => (id ? categoriesById.get(id)?.name ?? "outra categoria" : null);
 
   async function save() {
@@ -221,6 +227,16 @@ export function TransactionSheet({
     setError(null);
     const filed = categoryChanged || (suggested && !!categoryId);
     const ruled = applyAlways && canRule && !!categoryId && !!householdId;
+    const noteChanged = !!stored && note !== stored.note;
+    // "Anular" only when the category is all this save changed and its old
+    // value is known: a rule also files other movements (and the past ones,
+    // here), and a note or Pontual has no safe way back.
+    const undo =
+      filed && !ruled && !pontualChanged && !noteChanged && tx.category_source !== undefined
+        ? undoFiling(tx.id, [
+            { id: tx.id, before: { category_id: tx.category_id ?? null, category_source: tx.category_source ?? null }, after_category_id: categoryId },
+          ])
+        : undefined;
     try {
       // A new category, or saving a suggested one (confirms it), makes it the
       // couple's own; changing only the note or Pontual leaves it as it was.
@@ -235,7 +251,7 @@ export function TransactionSheet({
         });
       }
       if (pontualChanged) await setPontual(tx.id, pontual);
-      if (stored && note !== stored.note) await setNote(tx.id, note);
+      if (noteChanged) await setNote(tx.id, note);
       await onSaved();
       onClose();
       let message = !filed
@@ -245,13 +261,31 @@ export function TransactionSheet({
             ? `${title} ficou em ${nameOf(categoryId)}.`
             : `${title} ficou sem categoria.`
           : `${title} confirmado em ${nameOf(categoryId)}.`;
-      if (ruled) message += ` Os movimentos que contêm “${keyword.trim()}” vão também para lá.`;
-      toast({ message });
+      if (ruled) message += ` Os movimentos que contêm «${keyword.trim()}» vão também para lá.`;
+      toast({ message, action: undo && { label: "Anular", onClick: undo } });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Puts the category back as it was, once, unless it was changed again since. */
+  function undoFiling(id: string, changes: FilingChange[]) {
+    const name = title;
+    let used = false;
+    return async () => {
+      if (used) return;
+      used = true;
+      try {
+        const n = await restoreFiling(changes);
+        if (n > 0) onRestored?.([id]);
+        await onSaved();
+        if (n === 0) toast({ message: `${name} foi mudado entretanto e ficou como estava.` });
+      } catch (e) {
+        toast({ message: `Não consegui anular: ${errorMessage(e)}` });
+      }
+    };
   }
 
   const keywordHint = !isUsableKeyword(keyword)
@@ -272,17 +306,17 @@ export function TransactionSheet({
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-areia/70 dark:border-white/10">
           <div className="min-w-0">
             <div className="text-lg font-medium leading-snug break-words">{title}</div>
-            {tx.description_raw && tx.description_raw !== title && (
-              <div className="text-xs text-tinta/60 dark:text-creme/50 break-words">{tx.description_raw}</div>
+            {t.description_raw && t.description_raw !== title && (
+              <div className="text-xs text-tinta/60 dark:text-creme/50 break-words">{t.description_raw}</div>
             )}
             <div className="mt-1 text-sm text-tinta/60 dark:text-creme/50">
-              {formatDate(tx.booking_date)}, {ORIGIN[tx.source] ?? tx.source}
+              {formatDate(t.booking_date)}, {ORIGIN[t.source] ?? t.source}
             </div>
           </div>
-          <div className={`shrink-0 text-2xl font-display tnum ${credit ? "text-petroleo" : ""}`}>{formatSigned(tx.amount_cents)}</div>
+          <div className={`shrink-0 text-2xl font-display tnum ${credit ? "text-petroleo" : ""}`}>{formatSigned(t.amount_cents)}</div>
         </div>
 
-        {isTransfer(tx.description_raw) && quick.length > 0 && (
+        {isTransfer(t.description_raw) && quick.length > 0 && (
           <div>
             <div className="label">É uma transferência:</div>
             <div className="flex flex-wrap gap-2">

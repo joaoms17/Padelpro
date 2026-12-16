@@ -80,10 +80,10 @@ describe("sem categoria: one rule for Movimentos, Meses and Este mês", () => {
       "5 movimentos sem categoria (6 190 €). A app não sabe onde pôr um deles: enquanto não for categorizado, os totais estão incompletos.",
     );
     expect(sp(semCategoriaBanner(5, 619000, 0))).toBe(
-      "5 movimentos sem categoria (6 190 €). Já contam nos totais (a app reconhece-os pela descrição) — categoriza-os para confirmar.",
+      "5 movimentos sem categoria (6 190 €). Já contam nos totais (a app reconhece-os pela descrição). Categoriza-os para confirmar.",
     );
     expect(sp(semCategoriaBanner(1, 50000, 0))).toBe(
-      "1 movimento sem categoria (500 €). Já conta nos totais (a app reconhece-o pela descrição) — categoriza-o para confirmar.",
+      "1 movimento sem categoria (500 €). Já conta nos totais (a app reconhece-o pela descrição). Categoriza-o para confirmar.",
     );
   });
 });

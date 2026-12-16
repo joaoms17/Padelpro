@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
 import { useEngineData } from "@/data/engine";
-import { confirmSuggested } from "@/data/transactions";
+import { confirmSuggested, restoreFiling } from "@/data/transactions";
 import { TransactionSheet } from "@/components/TransactionSheet";
 import { CheckIcon, TriageGroup, ValidateGroup, type Saved } from "@/components/TriageGroup";
 import { Eur, Loading, Num, Segmented } from "@/components/kit";
@@ -32,13 +32,14 @@ import {
   inIncomeLine,
   matchesSearch,
   parseVista,
-  rowTitle,
+  listName,
   salaryNote,
   salarySplit,
   transferTargets,
   type Vista,
 } from "@/lib/triage";
 import { isSemCategoria } from "@/lib/semCategoria";
+import { restoreBatches, type FilingChange } from "@/lib/restore";
 import { makeSuggester } from "@shared/suggest";
 
 const SUGGESTED = new Set(["sugestao", "ai"]);
@@ -52,7 +53,7 @@ const AREA_OF: Partial<Record<Vista, Area>> = {
   poupanca: "poupanca",
 };
 
-// The list's own filters (one at a time), under "Todos".
+// The list's own filters (one at a time), under "Lista".
 const LIST_TABS: { value: Vista; label: string }[] = [
   { value: "todos", label: "Tudo" },
   { value: "entradas", label: "Entradas" },
@@ -70,6 +71,9 @@ type Notice = { tone: "ok" | "error"; text: string };
 const isMonth = (s: string | null): s is string => !!s && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const monthOf = (t: { booking_date: string }) => t.booking_date.slice(0, 7);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const union = (prev: ReadonlySet<string>, ids: Iterable<string>) => new Set([...prev, ...ids]);
+const without = (prev: ReadonlySet<string>, ids: ReadonlySet<string>) =>
+  [...prev].some((id) => ids.has(id)) ? new Set([...prev].filter((id) => !ids.has(id))) : prev;
 
 const weekdayFmt = new Intl.DateTimeFormat("pt-PT", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
@@ -92,15 +96,15 @@ function Tag({ tone = "grey", children }: { tone?: "grey" | "amber"; children: s
 }
 
 /**
- * A list whose rows glide to their new place when the order changes (a group
- * that lost a movement moves down). useFlip reads the places again after a row
- * opens, closes or leaves in place, so that move is never played twice.
+ * The groups: a group that lost a movement glides to its new place, and a
+ * tapped head keeps its place while the open group above it closes
+ * (data-keep-place). Each child carries data-flip with its group's key.
  */
-function FlipList({ children }: { children: (flip: (key: string) => string) => ReactNode }) {
+function FlipList({ children }: { children: ReactNode }) {
   const ref = useFlip<HTMLDivElement>();
   return (
-    <div ref={ref} className="border-t border-areia/70 dark:border-white/10">
-      {children((k) => k)}
+    <div ref={ref} data-keep-place className="border-t border-areia/70 dark:border-white/10">
+      {children}
     </div>
   );
 }
@@ -110,11 +114,21 @@ function Hero({ n, runKey, children }: { n: number; runKey: string; children: Re
   return (
     <div>
       {/* A new view or month starts at its own number; it only runs when you file something. */}
-      <div className="font-display text-7xl leading-none">
+      <div className="font-display text-[4.25rem] leading-none tnum">
         <Num key={runKey} value={n} />
       </div>
-      <p className="mt-2 text-tinta/70 dark:text-creme/70">{children}</p>
+      <p className="mt-3 text-tinta/70 dark:text-creme/70">{children}</p>
     </div>
+  );
+}
+
+/** A month comes in from its side, but only once the month was changed here (not on arrival). */
+function MonthSlide({ month, dir, moved, className, children }: { month: string; dir: 1 | -1; moved: boolean; className?: string; children: ReactNode }) {
+  if (!moved) return <div className={className}>{children}</div>;
+  return (
+    <StepSlide step={month} dir={dir} className={className}>
+      {children}
+    </StepSlide>
   );
 }
 
@@ -150,6 +164,10 @@ export function Movimentos() {
   // The group that is open: undefined is the first one still to do, null none.
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [monthDir, setMonthDir] = useState<1 | -1>(1);
+  // No slide when the screen opens: only when the month is changed here.
+  const [monthMoved, setMonthMoved] = useState(false);
+  // Movements put back by "Anular": their group opens from nothing in its place.
+  const [restored, setRestored] = useState<ReadonlySet<string>>(() => new Set());
   const reloadTimer = useRef<number>();
   const allLabel = useRef("");
 
@@ -263,6 +281,7 @@ export function Movimentos() {
     setNotice(null);
     setChosen(undefined);
     setConfirmingAll("idle");
+    setRestored(new Set());
   }, [vista, mes, allMonths]);
 
   const triage = useMemo(() => {
@@ -299,7 +318,7 @@ export function Movimentos() {
     return (
       <div className="space-y-5 pb-4">
         <h1 className="text-3xl font-display pr-12">Movimentos</h1>
-        <Loading error={error} />
+        <Loading error={error} onRetry={reload} />
       </div>
     );
   }
@@ -324,17 +343,68 @@ export function Movimentos() {
     reloadTimer.current = window.setTimeout(() => void reload(), 800);
   };
 
-  const onSaved = (s: Saved) => {
-    setGone((prev) => new Set([...prev, ...s.ids]));
+  /**
+   * "Anular" (once): the group comes back in its place at once, and opens
+   * again; then each movement gets back what it held before, unless one of
+   * you changed it since (that change is kept).
+   */
+  const undoFiling = (changes: FilingChange[], reopen: () => void) => {
+    let used = false;
+    return async () => {
+      if (used) return;
+      used = true;
+      const ids = new Set(changes.map((c) => c.id));
+      const expected = restoreBatches(changes).reduce((a, b) => a + b.ids.length, 0);
+      // The save's reload would bring the filed rows back for a moment.
+      clearTimeout(reloadTimer.current);
+      setNotice(null);
+      setGone((prev) => without(prev, ids));
+      setMoved((prev) => without(prev, ids));
+      setRestored((prev) => union(prev, ids));
+      reopen();
+      let n = 0;
+      try {
+        n = await restoreFiling(changes);
+      } catch (e) {
+        setNotice({ tone: "error", text: `Não consegui anular: ${errorMessage(e)}` });
+      }
+      await reload();
+      const kept = expected - n;
+      if (n > 0 && kept > 0) {
+        setNotice({
+          tone: "ok",
+          text:
+            kept === 1
+              ? "1 movimento já tinha sido mudado por um de vocês e ficou como estava."
+              : `${kept} movimentos já tinham sido mudados por um de vocês e ficaram como estavam.`,
+        });
+      } else if (n === 0 && expected > 0) {
+        setNotice((prev) => prev ?? { tone: "ok", text: "Já tinham sido mudados por um de vocês e ficaram como estavam." });
+      }
+    };
+  };
+
+  const onSaved = (s: Saved, key: string) => {
+    setGone((prev) => union(prev, s.ids));
     setNotice(s.error ? { tone: "error", text: s.error } : null);
-    toast({ message: s.message });
+    toast({
+      message: s.message,
+      action: s.changes && { label: "Anular", onClick: undoFiling(s.changes, () => setChosen(key)) },
+    });
     reloadSoon();
   };
-  const onLeave = (ids: string[]) => setMoved((prev) => new Set([...prev, ...ids]));
+  const onLeave = (ids: string[]) => setMoved((prev) => union(prev, ids));
 
   async function confirmAll() {
     if (!view || confirmingAll !== "idle") return;
-    const ids = view.toValidate.filter((t) => !gone.has(t.id)).map((t) => t.id);
+    const rows = view.toValidate.filter((t) => !gone.has(t.id));
+    const ids = rows.map((t) => t.id);
+    // Confirming keeps each category; "Anular" puts the suggestions back.
+    const changes: FilingChange[] = rows.map((t) => ({
+      id: t.id,
+      before: { category_id: t.category_id, category_source: t.category_source ?? null },
+      after_category_id: t.category_id,
+    }));
     setConfirmingAll("busy");
     setNotice(null);
     try {
@@ -346,9 +416,18 @@ export function Movimentos() {
     }
     setConfirmingAll("done");
     fireAllPulse();
-    setGone((prev) => new Set([...prev, ...ids]));
+    setGone((prev) => union(prev, ids));
     onLeave(ids);
-    toast({ message: `${plural(ids.length, "movimento confirmado", "movimentos confirmados")}.` });
+    toast({
+      message: `${plural(ids.length, "movimento confirmado", "movimentos confirmados")}.`,
+      action: {
+        label: "Anular",
+        onClick: undoFiling(changes, () => {
+          setConfirmingAll("idle");
+          setChosen(undefined);
+        }),
+      },
+    });
     reloadSoon();
   }
 
@@ -360,17 +439,20 @@ export function Movimentos() {
   };
   const goMonth = (m: string | null, dir: 1 | -1) => {
     setMonthDir(dir);
+    setMonthMoved(true);
     update({ mes: m });
   };
   const otherMonths = (n: number, total: number) =>
     !allMonths &&
     total > n && (
-      <button className="press text-sm font-medium text-petroleo" onClick={() => goMonth("todos", 1)}>
+      <button className="press inline-flex min-h-10 items-center text-sm font-medium text-petroleo" onClick={() => goMonth("todos", 1)}>
         Ver todos os meses ({total})
       </button>
     );
   const monthWord = allMonths ? null : monthName(mes);
-  const runKey = `${vista}:${allMonths ? "todos" : mes}`;
+  const monthKey = allMonths ? "todos" : mes;
+  const runKey = `${vista}:${monthKey}`;
+  const wasRestored = (rows: EngineTx[]) => rows.some((t) => restored.has(t.id));
   // Only the income line is filtered (no search, category or other area on top).
   const lineOnly = !q && !catParam && (vista === "todos" || vista === "entradas");
   // The salary list's total is the whole movement: say how Meses split it.
@@ -389,9 +471,9 @@ export function Movimentos() {
       ? [{ value: "categorizar" as const, label: <>Por categorizar <span className="tnum opacity-70">{leftCat}</span></> }]
       : []),
     ...(nVal > 0 || vista === "validar"
-      ? [{ value: "validar" as const, label: <>Por validar <span className="tnum opacity-70">{leftVal}</span></> }]
+      ? [{ value: "validar" as const, label: <>Por confirmar <span className="tnum opacity-70">{leftVal}</span></> }]
       : []),
-    { value: "lista", label: "Todos" },
+    { value: "lista", label: "Lista" },
   ];
 
   // While "every group at once" folds away (one group left), it keeps the words it had.
@@ -410,7 +492,7 @@ export function Movimentos() {
           <MonthStep dir={-1} disabled={mes <= first} onClick={() => goMonth(addMonth(mes, -1), -1)} />
         )}
         <div className="min-w-0 flex-1 overflow-hidden">
-          <StepSlide step={allMonths ? "todos" : mes} dir={monthDir} className="text-center">
+          <MonthSlide month={monthKey} dir={monthDir} moved={monthMoved} className="text-center">
             <div className="font-display text-xl leading-tight">{allMonths ? "Todos os meses" : monthTitle(mes)}</div>
             {b ? (
               <div className="flex justify-center gap-4 text-xs text-tinta/60 dark:text-creme/60">
@@ -422,11 +504,11 @@ export function Movimentos() {
                 </span>
               </div>
             ) : (
-              <button className="press text-xs font-medium text-petroleo" onClick={() => goMonth(null, -1)}>
+              <button className="press inline-flex min-h-10 items-center text-sm font-medium text-petroleo" onClick={() => goMonth(null, -1)}>
                 Voltar a {monthName(current)}
               </button>
             )}
-          </StepSlide>
+          </MonthSlide>
         </div>
         {allMonths ? (
           <span className="w-10" />
@@ -438,10 +520,20 @@ export function Movimentos() {
       {/* Views: what is still to do, or the list (with its own filters). */}
       <div className="space-y-2">
         {modeTabs.length > 1 && <Segmented label="Vista" options={modeTabs} value={mode} onChange={chooseMode} />}
-        {mode === "lista" && <Segmented label="Filtrar a lista" scroll options={LIST_TABS} value={vista} onChange={chooseVista} />}
+        {/* Under a category or income line filter, no area is marked ("Tudo" would say the list is whole). */}
+        {mode === "lista" && (
+          <Segmented label="Filtrar a lista" scroll options={LIST_TABS} value={catParam || linhaParam ? null : vista} onChange={chooseVista} />
+        )}
       </div>
 
-      {error && <p className="text-sm text-terracota">Não consegui atualizar: {error}</p>}
+      {error && (
+        <p className="text-sm text-terracota">
+          Não consegui atualizar: {error}{" "}
+          <button className="press inline-flex min-h-10 items-center font-medium underline underline-offset-2" onClick={() => void reload()}>
+            Tentar outra vez
+          </button>
+        </p>
+      )}
       {notice && (
         <div
           className={`flex items-start justify-between gap-3 rounded-2xl pl-4 pr-1.5 py-1.5 text-sm ${
@@ -456,30 +548,33 @@ export function Movimentos() {
         </div>
       )}
 
-      {vista === "categorizar" && (
-        <div className="space-y-5">
-          <div className="space-y-3">
-            <Hero n={leftCat} runKey={runKey}>
-              {leftCat === 0
-                ? allMonths
-                  ? "Todos os movimentos têm categoria."
-                  : `Todos os movimentos de ${monthWord} têm categoria.`
-                : `${leftCat === 1 ? "movimento" : "movimentos"}${allMonths ? "" : ` de ${monthWord}`} sem categoria.`}
-            </Hero>
+      {/* The month's own content comes from the same side as its header. */}
+      <MonthSlide month={monthKey} dir={monthDir} moved={monthMoved}>
+        {vista === "categorizar" && (
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <Hero n={leftCat} runKey={runKey}>
+                {leftCat === 0
+                  ? allMonths
+                    ? "Todos os movimentos têm categoria."
+                    : `Todos os movimentos de ${monthWord} têm categoria.`
+                  : `${leftCat === 1 ? "movimento" : "movimentos"}${allMonths ? "" : ` de ${monthWord}`} sem categoria.`}
+              </Hero>
+              {triage.length > 0 && (
+                <p className="text-sm text-tinta/60 dark:text-creme/50">Uma categoria chega para o grupo inteiro.</p>
+              )}
+              {otherMonths(nCat, engine.everyToCategorize.filter((t) => !gone.has(t.id)).length)}
+            </div>
             {triage.length > 0 && (
-              <p className="text-sm text-tinta/60 dark:text-creme/50">Uma categoria chega para o grupo inteiro.</p>
-            )}
-            {otherMonths(nCat, engine.everyToCategorize.filter((t) => !gone.has(t.id)).length)}
-          </div>
-          {triage.length > 0 && (
-            <FlipList>
-              {(flip) =>
-                triage.map((g) => (
-                  <div key={`${allMonths ? "todos" : mes}:${g.key}:${g.rows.length}:${g.rows[0]?.id}`} data-flip={flip(g.key)}>
+              <FlipList>
+                {triage.map((g) => (
+                  // A stable key: the group keeps the category picked in it when its movements change.
+                  <div key={`${monthKey}:${g.key}`} data-flip={g.key}>
                     <TriageGroup
                       group={g}
                       open={openKey === g.key}
                       leaving={isDone(g.rows)}
+                      appear={wasRestored(g.rows)}
                       onToggle={() => toggle(g.key)}
                       today={today}
                       categoryName={categoryName}
@@ -487,138 +582,145 @@ export function Movimentos() {
                       householdId={householdId}
                       createdBy={session?.user.id ?? null}
                       onOpen={setEditing}
-                      onSaved={onSaved}
+                      onSaved={(s) => onSaved(s, g.key)}
                       onLeave={onLeave}
                     />
                   </div>
-                ))
-              }
-            </FlipList>
-          )}
-        </div>
-      )}
-
-      {vista === "validar" && (
-        <div className="space-y-5">
-          <div className="space-y-3">
-            <Hero n={leftVal} runKey={runKey}>
-              {leftVal === 0
-                ? `Não há sugestões da app por confirmar${scopeWord}.`
-                : `${leftVal === 1 ? "movimento" : "movimentos"}${allMonths ? "" : ` de ${monthWord}`} com a categoria sugerida pela app.`}
-            </Hero>
-            {otherMonths(nVal, engine.everyToValidate.filter((t) => !gone.has(t.id)).length)}
+                ))}
+              </FlipList>
+            )}
           </div>
-          {validate.length > 0 && (
-            <FlipList>
-              {(flip) =>
-                validate.map((g) => (
-                  <div key={`${allMonths ? "todos" : mes}:${g.categoryId}:${g.rows.length}:${g.rows[0]?.id}`} data-flip={flip(g.categoryId)}>
+        )}
+
+        {vista === "validar" && (
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <Hero n={leftVal} runKey={runKey}>
+                {leftVal === 0
+                  ? `Não há sugestões da app por confirmar${scopeWord}.`
+                  : `${leftVal === 1 ? "movimento" : "movimentos"}${allMonths ? "" : ` de ${monthWord}`} com a categoria sugerida pela app.`}
+              </Hero>
+              {otherMonths(nVal, engine.everyToValidate.filter((t) => !gone.has(t.id)).length)}
+            </div>
+            {validate.length > 0 && (
+              <FlipList>
+                {validate.map((g) => (
+                  <div key={`${monthKey}:${g.categoryId}`} data-flip={g.categoryId}>
                     <ValidateGroup
                       group={g}
                       name={categoryName(g.categoryId)}
                       open={openKey === g.categoryId}
                       leaving={isDone(g.rows)}
+                      appear={wasRestored(g.rows)}
                       onToggle={() => toggle(g.categoryId)}
                       today={today}
                       onOpen={setEditing}
-                      onSaved={onSaved}
+                      onSaved={(s) => onSaved(s, g.categoryId)}
                       onLeave={onLeave}
                     />
                   </div>
-                ))
-              }
-            </FlipList>
-          )}
-          {/* Every group at once (with a single group, its own button does it). */}
-          <Expand open={pendingValGroups > 1 || confirmingAll === "done"}>
-            <button
-              className={`btn-ghost w-full min-h-12 ${allPulse}`}
-              onClick={confirmAll}
-              aria-disabled={confirmingAll !== "idle"}
-            >
-              <Swap id={allState}>
-                {allState === "done" ? (
-                  <span className="inline-flex items-center gap-2">
-                    <CheckIcon /> Confirmados
-                  </span>
-                ) : allState === "busy" ? (
-                  "A confirmar…"
-                ) : (
-                  allLabel.current
-                )}
-              </Swap>
-            </button>
-          </Expand>
-        </div>
-      )}
-
-      {mode === "lista" && (
-        <div className="space-y-4">
-          {(catParam || linhaParam) && (
-            <div className="flex flex-wrap gap-2">
-              {catParam && (
-                <button
-                  className="press inline-flex items-center gap-1.5 rounded-full bg-tinta text-creme dark:bg-creme dark:text-tinta pl-3 pr-2 py-1.5 text-sm"
-                  onClick={() => update({ cat: null })}
-                  aria-label={`Tirar o filtro ${categoryName(catParam)}`}
-                >
-                  {categoryName(catParam)} <CloseIcon className="w-4 h-4" />
-                </button>
-              )}
-              {linhaParam && (
-                <button
-                  className="press inline-flex items-center gap-1.5 rounded-full bg-tinta text-creme dark:bg-creme dark:text-tinta pl-3 pr-2 py-1.5 text-sm"
-                  onClick={() => update({ linha: null })}
-                  aria-label={`Tirar o filtro ${lineLabel(linhaParam, allMonths ? current : mes)}`}
-                >
-                  {lineLabel(linhaParam, allMonths ? current : mes)} <CloseIcon className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
-          <input
-            className="input"
-            type="search"
-            placeholder="Pesquisar na descrição…"
-            aria-label="Pesquisar na descrição"
-            value={q}
-            onChange={(e) => update({ q: e.target.value }, true)}
-          />
-          {list.length === 0 ? (
-            linhaParam === "extra" && lineOnly ? (
-              <EmptyState title={`Nenhum prémio ou subsídio veio com o ordenado${scopeWord}.`} />
-            ) : (
-              <EmptyState
-                title={q || hasFilter ? "Nenhum movimento tem estes filtros." : `Não há movimentos${scopeWord}.`}
-              />
-            )
-          ) : (
-            <>
-              <div className="space-y-1 text-sm text-tinta/60 dark:text-creme/60">
-                <p>
-                  {plural(list.length, "movimento", "movimentos")}, no total de{" "}
-                  <span className="tnum font-medium text-tinta dark:text-creme">
-                    {formatSigned(list.reduce((a, t) => a + t.amount_cents, 0))}
-                  </span>
-                </p>
-                {salaryLine && <p className="text-xs">{salaryLine}</p>}
-              </div>
-              <div className="space-y-5">
-                {groupByDay(list.slice().reverse()).map(([day, rows]) => (
-                  <section key={day}>
-                    <h2 className="text-sm font-semibold font-sans text-tinta/60 dark:text-creme/60">{dayLabel(day, today)}</h2>
-                    <div className="divide-y divide-areia/70 dark:divide-white/10">
-                      {rows.map((t) => (
-                        <TxRow key={t.id} t={t} name={t.category_id ? categoryName(t.category_id) : null} onOpen={setEditing} />
-                      ))}
-                    </div>
-                  </section>
                 ))}
+              </FlipList>
+            )}
+            {/* Every group at once (with a single group, its own button does it). */}
+            <Expand open={pendingValGroups > 1 || confirmingAll === "done"}>
+              <button
+                className={`btn-ghost w-full min-h-12 ${allPulse}`}
+                onClick={confirmAll}
+                aria-disabled={confirmingAll !== "idle"}
+              >
+                <Swap id={allState}>
+                  {/* One line box for every state (the check sets no baseline), so the button never grows. */}
+                  <span className="inline-flex h-6 items-center gap-2 align-top">
+                    {allState === "done" ? (
+                      <>
+                        <CheckIcon /> Confirmados
+                      </>
+                    ) : allState === "busy" ? (
+                      "A confirmar…"
+                    ) : (
+                      allLabel.current
+                    )}
+                  </span>
+                </Swap>
+              </button>
+            </Expand>
+          </div>
+        )}
+
+        {mode === "lista" && (
+          <div className="space-y-4">
+            {(catParam || linhaParam) && (
+              <div className="flex flex-wrap gap-2">
+                {catParam && (
+                  <button
+                    className="press inline-flex items-center gap-1.5 rounded-full bg-tinta text-creme dark:bg-creme dark:text-tinta pl-3 pr-2 py-1.5 text-sm"
+                    onClick={() => update({ cat: null })}
+                    aria-label={`Tirar o filtro ${categoryName(catParam)}`}
+                  >
+                    {categoryName(catParam)} <CloseIcon className="w-4 h-4" />
+                  </button>
+                )}
+                {linhaParam && (
+                  <button
+                    className="press inline-flex items-center gap-1.5 rounded-full bg-tinta text-creme dark:bg-creme dark:text-tinta pl-3 pr-2 py-1.5 text-sm"
+                    onClick={() => update({ linha: null })}
+                    aria-label={`Tirar o filtro ${lineLabel(linhaParam, allMonths ? current : mes)}`}
+                  >
+                    {lineLabel(linhaParam, allMonths ? current : mes)} <CloseIcon className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-            </>
-          )}
-        </div>
-      )}
+            )}
+            <input
+              className="input"
+              type="search"
+              placeholder="Pesquisar na descrição…"
+              aria-label="Pesquisar na descrição"
+              value={q}
+              onChange={(e) => update({ q: e.target.value }, true)}
+            />
+            {list.length === 0 ? (
+              linhaParam === "extra" && lineOnly ? (
+                <EmptyState title={`Nenhum prémio ou subsídio veio com o ordenado${scopeWord}.`} />
+              ) : hasFilter || vista !== "todos" ? (
+                <div className="pb-2">
+                  <EmptyState title={`Nenhum movimento${scopeWord} tem estes filtros.`} />
+                  <button className="btn-ghost w-full min-h-12" onClick={() => update({ vista: "todos", cat: null, linha: null, q: null })}>
+                    Ver todos os movimentos{scopeWord}
+                  </button>
+                </div>
+              ) : (
+                <EmptyState title={`Não há movimentos${scopeWord}.`} />
+              )
+            ) : (
+              <>
+                <div className="space-y-1 text-sm text-tinta/60 dark:text-creme/60">
+                  <p>
+                    {plural(list.length, "movimento", "movimentos")}, no total de{" "}
+                    <span className="tnum font-medium text-tinta dark:text-creme">
+                      {formatSigned(list.reduce((a, t) => a + t.amount_cents, 0))}
+                    </span>
+                  </p>
+                  {salaryLine && <p className="text-xs">{salaryLine}</p>}
+                </div>
+                <div className="space-y-5">
+                  {groupByDay(list.slice().reverse()).map(([day, rows]) => (
+                    <section key={day}>
+                      <h2 className="text-sm font-semibold font-sans text-tinta/60 dark:text-creme/60">{dayLabel(day, today)}</h2>
+                      <div className="divide-y divide-areia/70 dark:divide-white/10">
+                        {rows.map((t) => (
+                          <TxRow key={t.id} t={t} name={t.category_id ? categoryName(t.category_id) : null} onOpen={setEditing} />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </MonthSlide>
 
       {view.strayApplePay > 0 && (
         <p className="text-xs text-tinta/60 dark:text-creme/50">
@@ -628,7 +730,13 @@ export function Movimentos() {
         </p>
       )}
 
-      <TransactionSheet tx={editing} onClose={() => setEditing(null)} onSaved={reload} members={data.members} />
+      <TransactionSheet
+        tx={editing}
+        onClose={() => setEditing(null)}
+        onSaved={reload}
+        onRestored={(ids) => setRestored((prev) => union(prev, ids))}
+        members={data.members}
+      />
     </div>
   );
 }
@@ -638,10 +746,10 @@ function TxRow({ t, name, onOpen }: { t: EngineTx & { merchant_clean?: string | 
   return (
     <button onClick={() => onOpen(t)} className="press-row w-full flex items-center justify-between gap-3 py-3 text-left">
       <div className="min-w-0">
-        <div className="font-medium truncate">{t.merchant_clean || rowTitle(t.description_raw) || "Movimento"}</div>
+        <div className="font-medium truncate">{listName(t) || "Movimento"}</div>
         <div className="flex items-center gap-1.5 min-w-0 text-xs text-tinta/60 dark:text-creme/50">
           {name ? <span className="truncate">{name}</span> : <span className="truncate text-terracota font-medium">Por categorizar</span>}
-          {name && SUGGESTED.has(t.category_source ?? "") && <Tag tone="amber">sugestão</Tag>}
+          {name && SUGGESTED.has(t.category_source ?? "") && <Tag tone="amber">sugerida</Tag>}
           {t.pontual && <Tag>pontual</Tag>}
           {t.source === "applepay" && <Tag tone="amber">Apple Pay pendente</Tag>}
         </div>

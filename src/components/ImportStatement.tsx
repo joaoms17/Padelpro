@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Sheet } from "./Sheet";
 import { Segmented } from "./kit";
 import { StepSlide } from "./motion";
@@ -44,15 +44,19 @@ export function ImportStatement({
     setStage(next);
   }
 
-  function close() {
+  // A new import starts from the file. This runs when the sheet opens (before
+  // it is drawn), not when it closes, so the sheet slides away still showing
+  // what it showed.
+  useLayoutEffect(() => {
+    if (!open) return;
     setStage("pick");
     setMoved(false);
     setRows([]);
+    setHeaderIndex(0);
     setMapping(null);
     setOutcome(null);
     setError(null);
-    onClose();
-  }
+  }, [open]);
 
   function back() {
     setRows([]);
@@ -274,7 +278,7 @@ export function ImportStatement({
               </p>
             )}
           </div>
-          <button className="btn-primary w-full min-h-12" onClick={close}>
+          <button className="btn-primary w-full min-h-12" onClick={onClose}>
             Concluir
           </button>
         </div>
@@ -283,7 +287,7 @@ export function ImportStatement({
   );
 
   return (
-    <Sheet open={open} onClose={close} title="Importar extrato">
+    <Sheet open={open} onClose={onClose} title="Importar extrato">
       {moved ? (
         <StepSlide step={stage} dir={dir}>
           {step}
