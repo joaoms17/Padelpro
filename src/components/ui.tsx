@@ -60,7 +60,7 @@ export function EmptyState({
   hint?: string;
 }) {
   return (
-    <div className="card p-8 text-center space-y-1">
+    <div className="py-10 text-center space-y-1">
       <p className="font-medium">{title}</p>
       {hint && <p className="text-sm text-tinta/50 dark:text-creme/50">{hint}</p>}
     </div>
@@ -69,7 +69,7 @@ export function EmptyState({
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta/50 dark:text-creme/50 mb-3">
+    <h2 className="text-lg font-display font-semibold text-tinta/80 dark:text-creme/80 mb-3">
       {children}
     </h2>
   );

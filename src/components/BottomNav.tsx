@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
+import { EASE } from "./motion";
 import { useHousehold } from "@/data/household";
 import { countToReview } from "@/data/transactions";
 
@@ -73,20 +74,40 @@ function useToReview(): number {
   return n;
 }
 
+/** Which tab is open (-1 on screens outside the four, like Definições). */
+function activeIndex(pathname: string): number {
+  if (pathname === "/") return 0;
+  return ITEMS.findIndex((it) => it.to !== "/" && pathname.startsWith(it.to));
+}
+
 export function BottomNav() {
   const toReview = useToReview();
+  const { pathname } = useLocation();
+  const index = activeIndex(pathname);
   return (
     <nav
       className="sticky bottom-0 z-20 border-t border-areia bg-creme/95 dark:bg-tinta/95 backdrop-blur"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="max-w-xl mx-auto grid grid-cols-4">
+      <div className="relative max-w-xl mx-auto grid grid-cols-4">
+        {/* The mark over the open tab slides to the next one. */}
+        <span
+          aria-hidden
+          className="absolute -top-px left-0 h-0.5 w-1/4 transition-[transform,opacity] duration-300 motion-reduce:transition-none"
+          style={{
+            transform: `translateX(${Math.max(0, index) * 100}%)`,
+            opacity: index < 0 ? 0 : 1,
+            transitionTimingFunction: EASE,
+          }}
+        >
+          <span className="block mx-auto h-full w-10 rounded-full" style={{ background: "rgb(var(--nav-active))" }} />
+        </span>
         {ITEMS.map((it) => (
           <NavLink
             key={it.to}
             to={it.to}
             end={it.to === "/"}
-            className="flex flex-col items-center gap-1 pt-2.5 pb-2 font-display text-[0.8125rem] tracking-[0.1em] uppercase"
+            className="press flex flex-col items-center gap-1 pt-2.5 pb-2 font-display text-[0.8125rem] tracking-[0.1em] uppercase [&_path]:transition-colors [&_rect]:transition-colors [&_circle]:transition-colors [&_path]:duration-300 [&_rect]:duration-300 [&_circle]:duration-300"
           >
             {({ isActive }) => (
               <>
@@ -98,7 +119,7 @@ export function BottomNav() {
                     </span>
                   )}
                 </span>
-                <span className={isActive ? "font-bold text-tinta dark:text-petroleo" : "font-semibold text-tinta/60 dark:text-creme/60"}>
+                <span className={`transition-colors duration-300 ${isActive ? "font-bold text-tinta dark:text-petroleo" : "font-semibold text-tinta/60 dark:text-creme/60"}`}>
                   {it.label}
                 </span>
               </>
