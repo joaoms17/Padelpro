@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { PageHeader, Card } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { Section } from "@/components/kit";
+import { Expand, Swap } from "@/components/motion";
+import { BackToSettings } from "@/screens/Definicoes";
 import { useAuth } from "@/auth/AuthProvider";
-import {
-  ingestUrl,
-  generateToken,
-  listTokens,
-  revokeToken,
-  type IngestToken,
-} from "@/data/applepay";
+import { ingestUrl, generateToken, listTokens, revokeToken, type IngestToken } from "@/data/applepay";
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -26,24 +22,27 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <div className="label">{label}</div>
       <button
         onClick={copy}
-        className="w-full text-left input font-mono text-xs break-all active:opacity-70"
+        className="press-row w-full text-left input font-mono text-xs break-all"
         title="Tocar para copiar"
       >
         {value}
       </button>
-      <div className="text-[11px] text-petroleo mt-1 h-4">
-        {copied ? "Copiado ✓" : "Toca para copiar"}
+      <div className="text-xs text-petroleo mt-1 h-4">
+        <Swap id={copied}>{copied ? "Copiado" : "Toca para copiar"}</Swap>
       </div>
     </div>
   );
 }
 
+const date = (iso: string) => new Date(iso).toLocaleDateString("pt-PT");
+
 export function ApplePay() {
-  const navigate = useNavigate();
   const { member } = useAuth();
   const [tokens, setTokens] = useState<IngestToken[]>([]);
   const [fresh, setFresh] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Tokens on their way out (revoked, the row closing).
+  const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
 
   const load = useCallback(async () => {
     if (member) setTokens(await listTokens(member.id));
@@ -65,83 +64,97 @@ export function ApplePay() {
   }
 
   async function revoke(id: string) {
-    await revokeToken(id);
-    await load();
+    setLeaving((s) => new Set(s).add(id));
+    try {
+      await Promise.all([revokeToken(id), new Promise((r) => setTimeout(r, 300))]);
+    } finally {
+      await load();
+      setLeaving((s) => {
+        const n = new Set(s);
+        n.delete(id);
+        return n;
+      });
+    }
   }
 
   const active = tokens.filter((t) => !t.revoked_at);
 
   return (
-    <div className="space-y-5">
-      <button
-        className="text-sm text-tinta/50 dark:text-creme/50"
-        onClick={() => navigate("/definicoes")}
-      >
-        ‹ Definições
-      </button>
-      <PageHeader
-        title="Atalho Apple Pay"
-        subtitle="Cada pagamento com Apple Pay aparece na app em segundos."
-      />
+    <div className="space-y-7">
+      <div className="space-y-2">
+        <BackToSettings />
+        <PageHeader
+          title="Atalho Apple Pay"
+          subtitle="Cada pagamento com Apple Pay aparece na app em segundos."
+        />
+      </div>
 
-      <Card className="space-y-4">
+      <div className="space-y-4">
         <CopyRow label="URL do pedido (POST)" value={ingestUrl()} />
 
         {fresh ? (
           <div className="space-y-2">
             <CopyRow label="O teu token pessoal (só aparece agora)" value={fresh} />
-            <p className="text-xs text-terracota">
-              Guarda-o já no Atalho — não volta a ser mostrado.
-            </p>
+            <p className="text-sm text-terracota">Guarda-o já no Atalho. Não volta a ser mostrado.</p>
           </div>
         ) : (
-          <button className="btn-primary w-full" onClick={create} disabled={busy}>
-            {busy ? "A gerar…" : "Gerar token pessoal"}
+          <button className="btn-primary w-full min-h-12" onClick={create} disabled={busy}>
+            <Swap id={busy}>{busy ? "A gerar…" : "Gerar token pessoal"}</Swap>
           </button>
         )}
-      </Card>
+      </div>
+
+      <Section title="Como configurar, uma vez por iPhone">
+        <ul className="text-[0.9375rem] text-tinta/70 dark:text-creme/70 divide-y divide-areia/70 dark:divide-white/10 border-t border-areia/70 dark:border-white/10">
+          <li className="py-2.5">
+            Na app Atalhos, abre Automação, cria uma nova automação pessoal e escolhe <b>Transação</b>.
+          </li>
+          <li className="py-2.5">
+            Em Quando, escolhe um cartão Santander da Carteira e marca Executar imediatamente.
+          </li>
+          <li className="py-2.5">
+            Junta a ação <b>Receber transação como entrada</b>, que dá o comerciante e o valor.
+          </li>
+          <li className="py-2.5">
+            Junta a ação <b>Obter conteúdo do URL</b>: método POST para o URL acima, corpo JSON{" "}
+            <code className="text-xs">{`{amount, merchant, card, occurred_at}`}</code>.
+          </li>
+          <li className="py-2.5">
+            Acrescenta o cabeçalho <code className="text-xs">Authorization: Bearer &lt;token&gt;</code> com o teu
+            token pessoal.
+          </li>
+        </ul>
+      </Section>
 
       {active.length > 0 && (
-        <Card>
-          <div className="label">Tokens ativos</div>
-          <div className="divide-y divide-areia/50 dark:divide-white/5">
+        <Section title="Tokens ativos">
+          <ul className="border-t border-areia/70 dark:border-white/10">
             {active.map((t) => (
-              <div key={t.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <div className="text-tinta/60 dark:text-creme/60">
-                  Criado {new Date(t.created_at).toLocaleDateString("pt-PT")}
-                  {t.last_used_at && (
-                    <> · usado {new Date(t.last_used_at).toLocaleDateString("pt-PT")}</>
-                  )}
-                </div>
-                <button className="text-terracota" onClick={() => revoke(t.id)}>
-                  Revogar
-                </button>
-              </div>
+              <li key={t.id}>
+                <Expand open={!leaving.has(t.id)}>
+                  <div className="flex items-center justify-between gap-3 py-1.5 text-sm border-b border-areia/70 dark:border-white/10">
+                    <div className="text-tinta/60 dark:text-creme/60">
+                      Criado a {date(t.created_at)}
+                      {t.last_used_at && <>, usado a {date(t.last_used_at)}</>}
+                    </div>
+                    <button
+                      className="press rounded-full px-3 h-10 font-medium text-terracota"
+                      disabled={leaving.has(t.id)}
+                      onClick={() => revoke(t.id)}
+                    >
+                      Revogar
+                    </button>
+                  </div>
+                </Expand>
+              </li>
             ))}
-          </div>
-        </Card>
+          </ul>
+        </Section>
       )}
 
-      <Card>
-        <div className="label">Como configurar (uma vez por iPhone)</div>
-        <ol className="text-sm text-tinta/70 dark:text-creme/70 space-y-1.5 list-decimal list-inside">
-          <li>App Atalhos → Automação → Nova automação pessoal → <b>Transação</b></li>
-          <li>Quando: um cartão Santander da Carteira · Executar imediatamente</li>
-          <li>Ação <b>Receber transação como entrada</b> (dá comerciante e valor)</li>
-          <li>
-            Ação <b>Obter conteúdo do URL</b>: método POST para o URL acima, corpo
-            JSON <code className="text-xs">{`{amount, merchant, card, occurred_at}`}</code>
-          </li>
-          <li>
-            Cabeçalho <code className="text-xs">Authorization: Bearer &lt;token&gt;</code> com o
-            teu token pessoal
-          </li>
-        </ol>
-      </Card>
-
-      <p className="text-xs text-tinta/40 dark:text-creme/40 leading-relaxed">
-        O pagamento entra como provisório e funde-se automaticamente com o
-        movimento do banco quando este chega (sem contar a dobrar).
+      <p className="text-xs text-tinta/60 dark:text-creme/50 leading-relaxed">
+        O pagamento entra como provisório e junta-se sozinho ao movimento do banco quando este chega, sem contar a
+        dobrar.
       </p>
     </div>
   );

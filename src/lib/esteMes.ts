@@ -74,6 +74,18 @@ export interface ReviewCount {
   to: string;
 }
 
+/**
+ * What waits in Movimentos as one sentence ("Há 3 movimentos sem categoria e
+ * 2 por confirmar."), or null when nothing does.
+ */
+export function reviewSentence(r: Pick<ReviewCount, "sem" | "validar">): string | null {
+  const mov = (n: number) => `${n} ${n === 1 ? "movimento" : "movimentos"}`;
+  if (r.sem > 0 && r.validar > 0) return `Há ${mov(r.sem)} sem categoria e ${r.validar} por confirmar.`;
+  if (r.sem > 0) return `Há ${mov(r.sem)} sem categoria.`;
+  if (r.validar > 0) return `Há ${mov(r.validar)} por confirmar.`;
+  return null;
+}
+
 /** What waits in Movimentos (Apple Pay notes aside), across every month. */
 export function reviewCount(txs: Pick<EngineTx, "booking_date" | "category_id" | "category_source" | "source">[], month: string): ReviewCount {
   let sem = 0;
@@ -132,6 +144,8 @@ export function semSaiuBySource(
 
 export interface IncomeGroup {
   kind: IncomeKind;
+  /** Its line in the month's breakdown (Movimentos filters by it: `linha=`). */
+  line: IncomeKey;
   label: string;
   /** The earliest usual day among its incomes. */
   day: number;
@@ -171,6 +185,7 @@ export function incomeProgress(incomes: EngineIncome[], b: Pick<MonthBreakdown, 
     const done = arrived >= expected * 0.95 || ((line?.count ?? 0) >= parts && arrived >= expected * 0.7);
     groups.push({
       kind,
+      line: KIND_LINE[kind],
       label: kind === "outra" ? (list.length === 1 ? list[0].label : "Outras entradas") : KIND_LABEL[kind],
       day: Math.min(...list.map((i) => i.day)),
       expected,
@@ -304,8 +319,8 @@ export function prepSteps(input: {
   const budgeted = (grp: string) => input.categories.some((c) => c.grp === grp && !c.archived && (c.budget_cents ?? 0) > 0);
   const hasMesadas = Object.keys(plan.mesadas).length > 0;
   const nIncomes = input.incomes.filter((i) => i.active).length;
-  const pending = [sem > 0 && `${sem} sem categoria`, validar > 0 && `${validar} por confirmar`].filter(Boolean).join(" · ");
-  const mesadas = input.members.map((m) => `${m.display_name} ${formatEuros(Math.max(0, plan.mesadas[m.id] ?? 0))}`).join(" · ");
+  const pending = [sem > 0 && `${sem} sem categoria`, validar > 0 && `${validar} por confirmar`].filter(Boolean).join(" e ");
+  const mesadas = input.members.map((m) => `${m.display_name} ${formatEuros(Math.max(0, plan.mesadas[m.id] ?? 0))}`).join(", ");
   return [
     {
       key: "categorizar",
@@ -318,7 +333,7 @@ export function prepSteps(input: {
       key: "entradas",
       label: "O que entra todos os meses",
       done: input.incomes.length > 0,
-      sub: input.incomes.length > 0 ? `${nIncomes} ${nIncomes === 1 ? "entrada" : "entradas"} · ${formatEuros(totals.R)}/mês` : "Ordenado, representação, renda",
+      sub: input.incomes.length > 0 ? `${nIncomes} ${nIncomes === 1 ? "entrada" : "entradas"}, ${formatEuros(totals.R)}/mês` : "Ordenado, representação, renda",
       to: "/plano#entradas",
     },
     {
@@ -339,7 +354,7 @@ export function prepSteps(input: {
       key: "mesadas",
       label: "Mesadas",
       done: plan.active || hasMesadas,
-      sub: plan.active ? `Em vigor · ${mesadas}` : hasMesadas ? mesadas : "Quanto fica para cada um",
+      sub: plan.active ? `Em vigor: ${mesadas}` : hasMesadas ? mesadas : "Quanto fica para cada um",
       to: "/plano#mesadas",
     },
   ];

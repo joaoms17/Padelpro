@@ -78,7 +78,69 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none;
+    @apply press inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 font-semibold disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  /* Pressing a button shrinks it a little (and it springs back). */
+  .press {
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      color 200ms,
+      background-color 200ms,
+      border-color 200ms,
+      opacity 200ms;
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  /* A whole row that is tapped: it dims instead (a full-width shrink looks off). */
+  .press-row {
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 160ms, background-color 160ms;
+  }
+  .press-row:active {
+    opacity: 0.6;
+  }
+
+  /* Grey placeholders while the data loads. */
+  .skeleton {
+    border-radius: 0.5rem;
+    background: linear-gradient(
+      90deg,
+      rgb(var(--areia) / 0.55) 0%,
+      rgb(var(--areia) / 0.9) 50%,
+      rgb(var(--areia) / 0.55) 100%
+    );
+    background-size: 200% 100%;
+    animation: skeleton 1.4s ease-in-out infinite;
+  }
+
+  /* A compact icon button shows its label only on hover or keyboard focus. */
+  .compact-label {
+    display: inline-block;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    transition:
+      max-width 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 200ms,
+      margin 260ms;
+  }
+  .compact:focus-visible .compact-label {
+    max-width: 12rem;
+    opacity: 1;
+    margin-inline: 0.375rem;
+  }
+  @media (hover: hover) {
+    .compact:hover .compact-label {
+      max-width: 12rem;
+      opacity: 1;
+      margin-inline: 0.375rem;
+    }
   }
 
   /* The main button is neutral: black in the light, lime in the dark. */
@@ -114,4 +176,111 @@
 h2.uppercase {
   font-weight: 600;
   letter-spacing: 0.14em;
+}
+
+/* ---- Motion ---------------------------------------------------------- */
+
+@keyframes skeleton {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* Something just confirmed or saved. */
+@keyframes pulse-once {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgb(var(--petroleo) / 0.45); }
+  35% { transform: scale(1.03); }
+  100% { transform: scale(1); box-shadow: 0 0 0 12px rgb(var(--petroleo) / 0); }
+}
+.pulse-once {
+  animation: pulse-once 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* One icon or word turning into the next. */
+@keyframes swap-in {
+  from { opacity: 0; filter: blur(4px); transform: scale(0.85); }
+  to { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+@keyframes swap-out {
+  from { opacity: 1; filter: blur(0); transform: scale(1); }
+  to { opacity: 0; filter: blur(4px); transform: scale(0.85); }
+}
+.swap-in { animation: swap-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.swap-out { animation: swap-out 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Steps of a flow: forward from the right, back from the left. */
+@keyframes step-from-right {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes step-from-left {
+  from { opacity: 0; transform: translateX(-28px); }
+  to { opacity: 1; transform: none; }
+}
+.step-from-right { animation: step-from-right 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.step-from-left { animation: step-from-left 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Uncovered by a mask, bottom up. */
+@keyframes reveal {
+  from { clip-path: inset(0 0 100% 0); transform: translateY(8px); }
+  to { clip-path: inset(0 0 0 0); transform: none; }
+}
+.reveal { animation: reveal 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* A skeleton waits 150 ms before showing: a fast load shows nothing grey. */
+.skeleton-wait { animation: fade-in 200ms ease-out 150ms both; }
+
+/* Bottom sheet and toast. */
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.96); } }
+.sheet-in { animation: sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sheet-out { animation: sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+@media (min-width: 640px) {
+  .sheet-in { animation-name: pop-in; }
+  .sheet-out { animation-name: pop-out; }
+}
+.fade-in { animation: fade-in 240ms ease-out both; }
+.fade-out { animation: fade-out 240ms ease-in both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px); } }
+.toast-in { animation: toast-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.toast-out { animation: toast-out 200ms ease-in both; }
+
+/* Desktop only: a soft light follows the cursor over a card. */
+@media (hover: hover) and (pointer: fine) {
+  .card {
+    position: relative;
+  }
+  .card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 300ms;
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgb(var(--tinta) / 0.05), transparent 65%);
+  }
+  .dark .card::after {
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgb(var(--creme) / 0.06), transparent 65%);
+  }
+  .card:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .press:active:not(:disabled) {
+    transform: none;
+  }
 }

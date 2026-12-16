@@ -10,6 +10,7 @@ import {
   monthsLabel,
   prepSteps,
   reviewCount,
+  reviewSentence,
   semSaiuBySource,
   sinceLabel,
 } from "./esteMes";
@@ -100,6 +101,12 @@ describe("reviewCount / applePayPending", () => {
     expect(reviewCount(onlyOld, "2026-10").to).toBe("/movimentos?vista=categorizar&mes=todos");
     expect(reviewCount([t("2026-09-12", -1799, "NETFLIX", "res", { category_source: "ai" })], "2026-10")).toEqual({ sem: 0, validar: 1, to: "/movimentos?vista=validar&mes=todos" });
   });
+  it("says what waits as one plain sentence", () => {
+    expect(reviewSentence({ sem: 3, validar: 2 })).toBe("Há 3 movimentos sem categoria e 2 por confirmar.");
+    expect(reviewSentence({ sem: 1, validar: 0 })).toBe("Há 1 movimento sem categoria.");
+    expect(reviewSentence({ sem: 0, validar: 1 })).toBe("Há 1 movimento por confirmar.");
+    expect(reviewSentence({ sem: 0, validar: 0 })).toBeNull();
+  });
   it("Apple Pay notes still waiting for the bank (≤ 5 days old) are still to leave the balance", () => {
     expect(applePayPending(october, "2026-10", "2026-10-21")).toBe(1450);
   });
@@ -132,6 +139,8 @@ describe("incomeProgress", () => {
     expect(p.expected).toBe(195157 + 54160 + 120000);
     expect(p.arrived).toBe(174160);
     expect(p.missing.map((g) => [g.label, g.day])).toEqual([["Ordenado", 23]]);
+    // Each row opens its own movements in Movimentos (linha=…).
+    expect(p.groups.map((g) => g.line)).toEqual(["ordenado", "representacao", "renda"]);
   });
   it("a salary a little lower than usual has arrived; one of two transfers is half", () => {
     const b = monthBreakdown([t("2026-10-22", 185000, "Ordenado de Ntt Data Portugal", "ord"), t("2026-10-09", 54160, "TRF DESPESAS JOAO")], ctx, "2026-10");
@@ -142,7 +151,7 @@ describe("incomeProgress", () => {
   it("only incomes due this month count; an 'outra' income keeps its own name", () => {
     const every2 = { ...inc("i9", "Bónus anual", 50000, "bonus", "outra", 15), every_months: 2, anchor_month: "2026-09-01" };
     expect(incomeProgress([every2], real).groups).toEqual([]);
-    expect(incomeProgress([{ ...every2, anchor_month: "2026-10-01" }], real).groups[0]).toMatchObject({ label: "Bónus anual", pending: 50000 });
+    expect(incomeProgress([{ ...every2, anchor_month: "2026-10-01" }], real).groups[0]).toMatchObject({ label: "Bónus anual", line: "outras", pending: 50000 });
   });
 });
 
@@ -216,7 +225,7 @@ describe("prepSteps", () => {
       ["dia", false],
       ["mesadas", false],
     ]);
-    expect(s[0]).toMatchObject({ label: "Categorizar agosto e setembro", sub: "3 sem categoria · 2 por confirmar", to: "/movimentos?mes=2026-09&vista=categorizar" });
+    expect(s[0]).toMatchObject({ label: "Categorizar agosto e setembro", sub: "3 sem categoria e 2 por confirmar", to: "/movimentos?mes=2026-09&vista=categorizar" });
     expect(s.map((x) => x.to).slice(1)).toEqual(["/plano#entradas", "/plano#fixas", "/plano#dia-a-dia", "/plano#mesadas"]);
     expect(s.some((x) => /Joana/.test(x.label))).toBe(false);
   });

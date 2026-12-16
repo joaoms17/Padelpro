@@ -23,16 +23,15 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <div className="min-h-full flex flex-col items-center justify-center gap-4 px-8 text-center">
-          <div className="text-4xl">🙈</div>
-          <div className="space-y-1">
-            <h1 className="text-xl font-display">Algo correu mal</h1>
-            <p className="text-sm text-tinta/60 dark:text-creme/60">
-              A app encontrou um erro inesperado.
+        <div className="min-h-full flex flex-col justify-center gap-8 px-6 py-12 max-w-sm mx-auto">
+          <div className="space-y-2">
+            <h1 className="text-3xl font-display">Algo correu mal</h1>
+            <p className="text-tinta/60 dark:text-creme/60">
+              A app encontrou um erro inesperado. Recarrega para continuar.
             </p>
           </div>
           <button
-            className="btn-primary"
+            className="btn-primary w-full min-h-12"
             onClick={() => {
               this.setState({ error: null });
               window.location.reload();

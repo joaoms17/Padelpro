@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { PageHeader, Card } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { Skeleton, Loading } from "@/components/kit";
+import { Chevron, Expand, Swap } from "@/components/motion";
+import { useToast } from "@/components/Toast";
+import { BackToSettings, bankWords, LINE_TONE } from "@/screens/Definicoes";
 import { useHousehold } from "@/data/household";
-import {
-  getConnection,
-  startAuth,
-  completeCallback,
-  syncNow,
-  daysUntil,
-} from "@/data/bank";
+import { getConnection, startAuth, completeCallback, syncNow } from "@/data/bank";
 import { runCategorize } from "@/data/rules";
 import { formatCents } from "@/lib/format";
 import type { BankConnection } from "@/lib/types";
@@ -33,19 +31,44 @@ function isInstalledApp(): boolean {
 
 const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
+/** The shape of the status while it loads. */
+function StatusSkeleton() {
+  return (
+    <div className="space-y-6 skeleton-wait" role="status" aria-label="A carregar">
+      <div className="space-y-2.5">
+        <Skeleton className="h-8 w-52" />
+        <Skeleton className="h-4 w-60" />
+      </div>
+      <div className="space-y-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center justify-between gap-6">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-4 w-20" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="h-12 w-full rounded-2xl" />
+    </div>
+  );
+}
+
 export function LigarBanco() {
   const { householdId, contaCasa, reload } = useHousehold();
+  const toast = useToast();
   const [conn, setConn] = useState<BankConnection | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"auth" | "sync" | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!householdId) return;
-    setLoading(true);
     try {
       setConn(await getConnection(householdId));
+      setLoadError(null);
+    } catch (e) {
+      // Not knowing the state is not the same as "not connected".
+      setLoadError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -60,6 +83,8 @@ export function LigarBanco() {
   // session, so Enable Banking reports "Authentication session has expired".
   const installed = isInstalledApp();
   const [copied, setCopied] = useState(false);
+  // In the installed app, while the connection is fine, how to renew opens on demand.
+  const [howTo, setHowTo] = useState(false);
   const pageUrl = `${window.location.origin}/ligar-banco`;
 
   async function copyLink() {
@@ -87,12 +112,15 @@ export function LigarBanco() {
     if (!householdId) return;
     setBusy("sync");
     setError(null);
-    setMsg(null);
     try {
       // A partial sync (one account failed) still imported the others.
       const r = await syncNow(householdId);
       if (r.error) setError(r.error);
-      if (!r.error || r.processed > 0) setMsg(`${r.processed} movimentos sincronizados.`);
+      if (!r.error || r.processed > 0)
+        toast({
+          message:
+            r.processed === 1 ? "1 movimento sincronizado." : `${r.processed} movimentos sincronizados.`,
+        });
       if (r.processed > 0) {
         await runCategorize(householdId).catch(() => {});
       }
@@ -104,164 +132,138 @@ export function LigarBanco() {
     }
   }
 
-  const days = daysUntil(conn?.valid_until ?? null);
-  const expired = days != null && days < 0;
-  const expiringSoon = days != null && days >= 0 && days <= 14;
-  const active = conn?.status === "active" && !expired;
+  const words = bankWords(conn, conn ? { syncedAt: fmtDateTime(conn.last_sync_at) } : undefined);
+  const { active, soon: expiringSoon } = words;
+
+  // How to connect from the installed app: open this page in Safari or on a computer.
+  const elsewhere = (
+    <div className="space-y-3">
+      <p className="font-medium text-amber-800 dark:text-amber-300">Liga o banco no Safari ou no computador</p>
+      <p className="text-sm text-tinta/70 dark:text-creme/70 leading-relaxed">
+        Na app instalada, o banco volta para o Safari, que não tem a sessão da autorização, e ela expira. Abre este
+        endereço no computador (recomendado) ou no Safari e entra com a tua conta:
+      </p>
+      <p className="text-xs break-all font-mono py-2 border-y border-areia/70 dark:border-white/10">{pageUrl}</p>
+      <button className="btn-ghost w-full min-h-12" onClick={copyLink}>
+        <Swap id={copied}>{copied ? "Copiado" : "Copiar endereço"}</Swap>
+      </button>
+    </div>
+  );
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Ligação ao banco"
-        subtitle="Santander por open banking (só leitura)."
-      />
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <BackToSettings />
+        <PageHeader title="Ligação ao banco" subtitle="Santander por open banking, só de leitura." />
+      </div>
 
       {loading ? (
-        <div className="py-8 text-center text-tinta/50 dark:text-creme/50">
-          A carregar…
-        </div>
+        <StatusSkeleton />
+      ) : loadError ? (
+        <Loading
+          error={loadError}
+          onRetry={() => {
+            setLoading(true);
+            void refresh();
+          }}
+        />
       ) : (
         <>
-          <Card>
-            <div className="flex items-center gap-2 mb-3">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  active ? "bg-petroleo" : expired ? "bg-terracota" : "bg-areia"
-                }`}
-              />
-              <span className="font-medium">
-                {active
-                  ? "Ligado"
-                  : expired
-                    ? "Ligação expirada"
-                    : conn
-                      ? "Inativo"
-                      : "Sem ligação"}
-              </span>
-            </div>
-
-            {conn && (
-              <dl className="text-sm space-y-1.5">
-                <Line k="Banco" v={conn.aspsp_name} />
-                <Line k="Última sincronização" v={fmtDateTime(conn.last_sync_at)} />
-                <Line
-                  k="Consentimento"
-                  v={
-                    days == null
-                      ? "—"
-                      : expired
-                        ? "Expirado"
-                        : `Expira em ${days} dias`
-                  }
-                  tone={expired ? "bad" : expiringSoon ? "warn" : undefined}
-                />
-                {contaCasa && (
-                  <Line
-                    k="Saldo da Conta Casa"
-                    v={formatCents(contaCasa.balance_cents)}
-                  />
-                )}
-              </dl>
-            )}
-
-            {conn?.last_error && (
-              <p className="mt-3 text-xs text-terracota bg-terracota/5 rounded-lg p-2 break-words">
-                Último erro: {conn.last_error}
+          <div className="space-y-1.5">
+            <p className={`text-2xl font-display leading-tight ${words.bad ? "text-terracota" : ""}`}>
+              {words.headline}
+            </p>
+            {words.lines.map((l) => (
+              <p key={l.text} className={l.tone ? LINE_TONE[l.tone] : "text-tinta/60 dark:text-creme/60"}>
+                {l.text}
               </p>
-            )}
-          </Card>
+            ))}
+          </div>
 
-          {(expiringSoon || expired) && (
-            <Card className="border-terracota/30 bg-terracota/5">
-              <p className="text-sm text-terracota">
-                {expired
-                  ? "A ligação expirou. Renova para voltar a sincronizar."
-                  : `A ligação ao Santander expira em ${days} dias. Renova quando puderes.`}
-              </p>
-            </Card>
+          {conn && (
+            <dl className="text-sm divide-y divide-areia/70 dark:divide-white/10 border-y border-areia/70 dark:border-white/10">
+              <Line k="Banco" v={conn.aspsp_name} />
+              {contaCasa && <Line k="Saldo da Conta Casa" v={formatCents(contaCasa.balance_cents)} />}
+            </dl>
           )}
 
-          {installed ? (
-            <Card className="border-terracota/30 bg-terracota/5 space-y-2">
-              <p className="text-sm text-terracota font-medium">
-                Liga o banco no Safari ou no computador
-              </p>
-              <p className="text-sm text-tinta/70 dark:text-creme/70">
-                Na app instalada, o banco volta para o Safari, que não tem a sessão
-                da autorização, e ela expira. Abre este endereço no computador
-                (recomendado) ou no Safari e entra com a tua conta:
-              </p>
-              <p className="text-xs break-all font-mono">{pageUrl}</p>
-              <button className="btn-ghost w-full" onClick={copyLink}>
-                {copied ? "Copiado ✓" : "Copiar endereço"}
-              </button>
-            </Card>
-          ) : (
-            isMobile() && !active && (
-              <p className="text-xs text-tinta/60 dark:text-creme/60 leading-relaxed">
-                Dica: no telemóvel faz isto no <b>browser predefinido</b> (normalmente
-                o Safari) — depois de confirmares na app do Santander, o banco volta
-                sempre para esse browser. No computador é mais simples.
-              </p>
-            )
+          {conn?.last_error && (
+            <p className="text-xs text-terracota break-words">Último erro: {conn.last_error}</p>
           )}
 
-          {msg && <p className="text-sm text-petroleo">{msg}</p>}
           {error && <p className="text-sm text-terracota">{error}</p>}
 
           <div className="space-y-3">
             {active && (
-              <button
-                className="btn-primary w-full"
-                disabled={busy !== null}
-                onClick={doSync}
-              >
-                {busy === "sync" ? "A sincronizar…" : "Sincronizar agora"}
+              <button className="btn-primary w-full min-h-12" disabled={busy !== null} onClick={doSync}>
+                <Swap id={busy === "sync"}>{busy === "sync" ? "A sincronizar…" : "Sincronizar agora"}</Swap>
               </button>
             )}
-            <button
-              className={active ? "btn-ghost w-full" : "btn-primary w-full"}
-              disabled={busy !== null || installed}
-              onClick={connect}
-            >
-              {busy === "auth"
-                ? "A abrir o banco…"
-                : conn
-                  ? "Renovar ligação"
-                  : "Ligar banco"}
-            </button>
+            {!installed ? (
+              // Straight to the bank: one tap from here.
+              <button
+                className={`${active ? "btn-ghost" : "btn-primary"} w-full min-h-12`}
+                disabled={busy !== null}
+                onClick={connect}
+              >
+                <Swap id={busy === "auth"}>
+                  {busy === "auth" ? "A abrir o Santander…" : conn ? "Renovar a ligação no Santander" : "Ligar ao Santander"}
+                </Swap>
+              </button>
+            ) : active && !expiringSoon ? (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={howTo}
+                  className="btn-ghost w-full min-h-12 gap-2"
+                  onClick={() => setHowTo((o) => !o)}
+                >
+                  Renovar ligação
+                  <Chevron open={howTo} />
+                </button>
+                <Expand open={howTo}>
+                  <div className="pt-4">{elsewhere}</div>
+                </Expand>
+              </div>
+            ) : (
+              elsewhere
+            )}
           </div>
 
-          <p className="text-xs text-tinta/40 dark:text-creme/40 leading-relaxed">
-            A app nunca mexe em dinheiro: lê apenas os movimentos e o saldo. A
-            sincronização automática corre 2×/dia.
-          </p>
+          <div className="space-y-2 text-xs text-tinta/60 dark:text-creme/60 leading-relaxed">
+            {!installed && (
+              <p>
+                {conn ? "Ao renovar" : "Ao ligar"}, confirmas o acesso no Santander e o banco volta para esta página.
+                A app só lê os movimentos e o saldo, nunca mexe em dinheiro.
+              </p>
+            )}
+            {!installed && isMobile() && (
+              <p>
+                No telemóvel, faz isto no <b>browser predefinido</b> (normalmente o Safari): depois de confirmares na
+                app do Santander, o banco volta sempre para esse browser. No computador é mais simples.
+              </p>
+            )}
+            {installed && <p>A app só lê os movimentos e o saldo, nunca mexe em dinheiro.</p>}
+            <p>A sincronização automática corre duas vezes por dia.</p>
+          </div>
         </>
       )}
     </div>
   );
 }
 
-function Line({
-  k,
-  v,
-  tone,
-}: {
-  k: string;
-  v: string;
-  tone?: "warn" | "bad";
-}) {
+function Line({ k, v, tone }: { k: string; v: ReactNode; tone?: "warn" | "bad" }) {
   return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-tinta/50 dark:text-creme/50">{k}</dt>
+    <div className="flex justify-between gap-3 py-2.5">
+      <dt className="text-tinta/60 dark:text-creme/50">{k}</dt>
       <dd
-        className={
+        className={`tnum text-right ${
           tone === "bad"
             ? "text-terracota font-medium"
             : tone === "warn"
-              ? "text-terracota"
+              ? "text-amber-800 dark:text-amber-300"
               : "text-tinta dark:text-creme"
-        }
+        }`}
       >
         {v}
       </dd>
@@ -287,25 +289,22 @@ export function LigarBancoCallback() {
       .catch((e) => setError(errorMessage(e)));
   }, [params, navigate]);
 
+  if (error) {
+    return (
+      <div className="min-h-[60vh] flex flex-col justify-center gap-4 px-2">
+        <p className="text-2xl font-display text-terracota">Não foi possível ligar</p>
+        <p className="text-sm text-tinta/60 dark:text-creme/60">{error}</p>
+        <button className="btn-ghost w-full min-h-12" onClick={() => navigate("/ligar-banco", { replace: true })}>
+          Voltar à ligação ao banco
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 text-center px-6">
-      {error ? (
-        <>
-          <p className="text-terracota font-medium">Não foi possível ligar</p>
-          <p className="text-sm text-tinta/60 dark:text-creme/60">{error}</p>
-          <button
-            className="btn-ghost"
-            onClick={() => navigate("/ligar-banco", { replace: true })}
-          >
-            Voltar
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="h-8 w-8 rounded-full border-2 border-areia border-t-terracota animate-spin" />
-          <p className="text-tinta/60 dark:text-creme/60">A concluir a ligação…</p>
-        </>
-      )}
+    <div className="space-y-6">
+      <PageHeader title="Ligação ao banco" subtitle="A concluir a ligação ao Santander." />
+      <StatusSkeleton />
     </div>
   );
 }

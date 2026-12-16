@@ -1,58 +1,203 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
-import { PageHeader, SectionTitle } from "@/components/ui";
+import { comArtigo, sinceLabel } from "@/lib/esteMes";
+import { todayLisbon } from "@/lib/month";
+import { PageHeader } from "@/components/ui";
+import { Fold, Section, Segmented, Skeleton } from "@/components/kit";
+import { Expand, Swap } from "@/components/motion";
 import { ImportStatement } from "@/components/ImportStatement";
 import { supabase } from "@/lib/supabase";
 import { isPinSet, setPin, clearPin } from "@/auth/PinLock";
 import { getStoredTheme, applyTheme, type Theme } from "@/lib/theme";
 
-function Row({
+/** The small "go back to Definições" button at the top of each settings screen. */
+export function BackToSettings() {
+  return (
+    <Link
+      to="/definicoes"
+      aria-label="Voltar a Definições"
+      className="compact press -ml-2 inline-flex items-center h-10 min-w-10 px-2 rounded-full text-tinta/60 dark:text-creme/60 hover:bg-areia/50 dark:hover:bg-white/5"
+    >
+      <span className="w-6 h-6 flex items-center justify-center">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-5 h-5">
+          <path d="m15 6-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+      <span className="compact-label text-sm font-medium">Definições</span>
+    </Link>
+  );
+}
+
+/** The small chevron of a row that opens another screen. */
+function Next() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-4 h-4 shrink-0 text-tinta/30 dark:text-creme/30">
+      <path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** One settings line: a title, a short hint, and a control or the way into a screen. */
+function Item({
   title,
   hint,
   right,
   to,
+  onClick,
 }: {
   title: string;
-  hint?: string;
-  right?: React.ReactNode;
+  hint?: ReactNode;
+  right?: ReactNode;
   to?: string;
+  onClick?: () => void;
 }) {
   const inner = (
     <>
-      <div className="min-w-0">
-        <div className="font-medium">{title}</div>
-        {hint && (
-          <div className="text-sm text-tinta/50 dark:text-creme/50">{hint}</div>
-        )}
-      </div>
-      <div className="shrink-0 flex items-center gap-2">
-        {right}
-        {to && <span className="text-tinta/30 dark:text-creme/30">›</span>}
-      </div>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{title}</span>
+        {hint && <span className="block text-sm text-tinta/60 dark:text-creme/50">{hint}</span>}
+      </span>
+      {right && <span className="shrink-0 flex items-center gap-2">{right}</span>}
+      {(to || onClick) && <Next />}
     </>
   );
+  const cls = "flex items-center gap-3 py-3.5 min-h-[3.5rem]";
+  if (to)
+    return (
+      <Link to={to} className={`${cls} press-row`}>
+        {inner}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" onClick={onClick} className={`${cls} press-row w-full text-left`}>
+        {inner}
+      </button>
+    );
+  return <div className={cls}>{inner}</div>;
+}
 
-  const cls =
-    "flex items-center justify-between gap-3 py-3 border-b border-areia/50 dark:border-white/5 last:border-0";
-  return to ? (
-    <Link to={to} className={`${cls} active:opacity-60`}>
-      {inner}
+type BankRow = { last_sync_at: string | null; valid_until: string | null; status: string };
+
+/**
+ * The bank connection in words, the same on Definições and Ligação ao banco
+ * (and in the words Este mês uses): "Santander ligado", "Banco atualizado há
+ * 4 h.", "A ligação vale até 20 de maio." `detail` adds the exact time of the
+ * last update and the days left, for the bank screen itself.
+ */
+export function bankWords(
+  bank: BankRow | null,
+  detail?: { syncedAt: string },
+): {
+  headline: string;
+  bad: boolean;
+  lines: { text: string; tone?: "warn" | "bad" }[];
+  active: boolean;
+  soon: boolean;
+} {
+  if (!bank)
+    return {
+      headline: "Banco por ligar",
+      bad: false,
+      active: false,
+      soon: false,
+      lines: [{ text: "Liga o Santander para os movimentos e o saldo entrarem sozinhos." }],
+    };
+  const now = Date.now();
+  const end = bank.valid_until ? Date.parse(bank.valid_until) : NaN;
+  // Calendar days in Lisbon, as Este mês counts them: on its last day it "acaba hoje".
+  const days = Number.isFinite(end)
+    ? Math.round((Date.parse(todayLisbon(new Date(end))) - Date.parse(todayLisbon(new Date(now)))) / 86_400_000)
+    : null;
+  const expired = Number.isFinite(end) && end <= now;
+  const soon = !expired && days != null && days <= 14;
+  const active = bank.status === "active" && !expired;
+  const until = bank.valid_until
+    ? new Date(bank.valid_until).toLocaleDateString("pt-PT", {
+        day: "numeric",
+        month: "long",
+        timeZone: "Europe/Lisbon",
+      })
+    : null;
+  const left = days === 0 ? "acaba hoje" : days === 1 ? "falta 1 dia" : `faltam ${days} dias`;
+
+  const synced = bank.last_sync_at
+    ? `Banco atualizado ${sinceLabel(bank.last_sync_at, now)}${detail ? ` (${detail.syncedAt})` : ""}.`
+    : "Banco ainda sem atualizar.";
+  const lines: { text: string; tone?: "warn" | "bad" }[] = [{ text: synced }];
+  if (until)
+    lines.push(
+      expired
+        ? { text: `Deixou de valer a ${until}. Renova para voltar a sincronizar.`, tone: "bad" }
+        : soon
+          ? { text: `A ligação vale até ${until}, ${left}. Renova quando puderes.`, tone: "warn" }
+          : { text: detail ? `A ligação vale até ${until}, ${left}.` : `A ligação vale até ${until}.` },
+    );
+  return {
+    headline: expired ? "A ligação ao banco expirou" : active ? "Santander ligado" : "Ligação ao banco inativa",
+    bad: expired,
+    lines,
+    active,
+    soon,
+  };
+}
+
+export const LINE_TONE = {
+  warn: "text-amber-800 dark:text-amber-300",
+  bad: "text-terracota",
+} as const;
+
+/** The state of the bank connection: the one thing that matters on this screen. */
+function BankState({ bank, failed, onRetry }: { bank: BankRow | null | undefined; failed: boolean; onRetry: () => void }) {
+  if (failed) {
+    return (
+      <div className="py-4 space-y-1">
+        <p className="text-terracota">Não consegui ver o estado do banco.</p>
+        <button
+          type="button"
+          className="press -ml-3 inline-flex items-center min-h-10 px-3 rounded-full text-sm font-medium text-petroleo"
+          onClick={onRetry}
+        >
+          Tentar outra vez
+        </button>
+      </div>
+    );
+  }
+  if (bank === undefined) {
+    return (
+      <div className="py-4 space-y-2.5 skeleton-wait" role="status" aria-label="A carregar">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-4 w-64" />
+      </div>
+    );
+  }
+  const { headline, bad, lines } = bankWords(bank);
+
+  return (
+    <Link to="/ligar-banco" className="press-row flex items-center gap-3 py-4">
+      <span className="min-w-0 flex-1">
+        <span className={`block text-2xl font-display leading-tight ${bad ? "text-terracota" : ""}`}>{headline}</span>
+        {lines.map((l) => (
+          <span
+            key={l.text}
+            className={`block text-[0.9375rem] mt-1 ${l.tone ? LINE_TONE[l.tone] : "text-tinta/60 dark:text-creme/60"}`}
+          >
+            {l.text}
+          </span>
+        ))}
+      </span>
+      <Next />
     </Link>
-  ) : (
-    <div className={cls}>{inner}</div>
   );
 }
 
-/** "há 3 h" / "há 2 dias". */
-function ago(iso: string | null): string {
-  if (!iso) return "nunca";
-  const h = Math.round((Date.now() - Date.parse(iso)) / 3600000);
-  if (h < 1) return "há pouco";
-  if (h < 36) return `há ${h} h`;
-  return `há ${Math.round(h / 24)} dias`;
-}
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "light", label: "Claro" },
+  { value: "dark", label: "Escuro" },
+  { value: "system", label: "Auto" },
+];
 
 export function Definicoes() {
   const { member, signOut } = useAuth();
@@ -61,19 +206,32 @@ export function Definicoes() {
   const [pinOn, setPinOn] = useState(isPinSet());
   const [pinEntry, setPinEntry] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [bank, setBank] = useState<{ last_sync_at: string | null; valid_until: string | null } | null>(null);
+  // undefined while loading, null when there is no connection.
+  const [bank, setBank] = useState<BankRow | null | undefined>(undefined);
+  // A failed load must not read as "Banco por ligar".
+  const [bankFailed, setBankFailed] = useState(false);
 
-  useEffect(() => {
+  const loadBank = useCallback(() => {
     if (!householdId) return;
+    setBankFailed(false);
+    setBank(undefined);
     supabase
       .from("bank_connections")
       .select("last_sync_at, valid_until, status")
       .eq("household_id", householdId)
-      .then(({ data }) => {
-        const rows = (data ?? []) as { last_sync_at: string | null; valid_until: string | null; status: string }[];
+      .then(({ data, error }) => {
+        if (error) {
+          setBankFailed(true);
+          return;
+        }
+        const rows = (data ?? []) as BankRow[];
         setBank(rows.find((r) => r.status === "active") ?? rows[0] ?? null);
       });
   }, [householdId]);
+
+  useEffect(() => {
+    loadBank();
+  }, [loadBank]);
 
   function chooseTheme(t: Theme) {
     setTheme(t);
@@ -88,111 +246,111 @@ export function Definicoes() {
     }
   }
 
-  const until = bank?.valid_until ? new Date(bank.valid_until).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : null;
+  const divided = "divide-y divide-areia/70 dark:divide-white/10";
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Definições" subtitle={member ? `Sessão de ${member.display_name}` : undefined} />
+    <div className="space-y-7">
+      <PageHeader title="Definições" subtitle={member ? `Sessão d${comArtigo(member.display_name)}` : undefined} />
 
-      <section className="card p-5">
-        <SectionTitle>Banco</SectionTitle>
-        <Row
-          title="Santander"
-          hint={bank ? `Atualizado ${ago(bank.last_sync_at)}${until ? ` · ligação válida até ${until}` : ""}` : "Por ligar"}
-          to="/ligar-banco"
-        />
-      </section>
+      <div className="border-y border-areia/70 dark:border-white/10 -mt-2">
+        <BankState bank={bank} failed={bankFailed} onRetry={loadBank} />
+      </div>
 
-      <section className="card p-5">
-        <SectionTitle>Categorias</SectionTitle>
-        <Row title="Categorias" hint="Criar, renomear, ordenar, juntar" to="/categorias" />
-        <Row title="Regras" hint="O que cada regra categoriza sozinha" to="/regras" />
-      </section>
+      <Section title="Categorias e avisos">
+        <div className={`${divided} border-t border-areia/70 dark:border-white/10`}>
+          <Item title="Categorias" hint="Criar, mudar o nome, ordenar e juntar" to="/categorias" />
+          <Item title="Regras" hint="Para onde cada regra manda os movimentos" to="/regras" />
+          <Item title="Notificações" hint="O que cada um recebe no telemóvel" to="/notificacoes" />
+        </div>
+      </Section>
 
-      <section className="card p-5">
-        <SectionTitle>Avisos</SectionTitle>
-        <Row title="Notificações" hint="O que cada um recebe no telemóvel" to="/notificacoes" />
-      </section>
+      <Section title="Aparência e PIN">
+        <div className={`${divided} border-t border-areia/70 dark:border-white/10`}>
+          <Item
+            title="Tema"
+            right={<Segmented label="Tema" options={THEMES} value={theme} onChange={chooseTheme} />}
+          />
 
-      <section className="card p-5">
-        <SectionTitle>Aparência e PIN</SectionTitle>
-
-        <Row
-          title="Tema"
-          hint="Claro, escuro ou automático"
-          right={
-            <div className="flex rounded-full border border-areia dark:border-white/10 overflow-hidden text-sm">
-              {(["light", "dark", "system"] as Theme[]).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => chooseTheme(t)}
-                  className={`px-3 py-1.5 ${
-                    theme === t
-                      ? "bg-terracota text-creme dark:text-tinta"
-                      : "text-tinta/60 dark:text-creme/60"
-                  }`}
-                >
-                  {t === "light" ? "Claro" : t === "dark" ? "Escuro" : "Auto"}
-                </button>
-              ))}
-            </div>
-          }
-        />
-
-        <Row
-          title="Bloqueio por PIN"
-          hint={pinOn ? "Ativo" : "Desligado"}
-          right={
-            pinOn ? (
-              <button
-                className="text-sm text-terracota"
-                onClick={() => {
-                  clearPin();
-                  setPinOn(false);
+          <div>
+            <Item
+              title="Bloqueio por PIN"
+              hint={
+                <Swap id={pinOn}>
+                  <span className={pinOn ? "text-petroleo" : undefined}>
+                    {pinOn ? "Pede o PIN ao abrir a app" : "Desligado"}
+                  </span>
+                </Swap>
+              }
+              right={
+                pinOn ? (
+                  <button
+                    type="button"
+                    className="press rounded-full px-3 h-10 text-sm font-medium text-terracota"
+                    onClick={() => {
+                      clearPin();
+                      setPinOn(false);
+                    }}
+                  >
+                    Remover
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={pinEntry !== null}
+                    className="press rounded-full px-3 h-10 text-sm font-medium text-petroleo"
+                    onClick={() => setPinEntry(pinEntry === null ? "" : null)}
+                  >
+                    <Swap id={pinEntry === null}>{pinEntry === null ? "Definir" : "Cancelar"}</Swap>
+                  </button>
+                )
+              }
+            />
+            <Expand open={!pinOn && pinEntry !== null}>
+              <form
+                className="flex items-center gap-3 pb-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void savePin();
                 }}
               >
-                Remover
-              </button>
-            ) : pinEntry === null ? (
-              <button className="text-sm text-petroleo" onClick={() => setPinEntry("")}>
-                Definir
-              </button>
-            ) : (
-              <span className="flex items-center gap-2">
                 <input
                   inputMode="numeric"
                   maxLength={4}
                   autoFocus
-                  className="input w-20 py-1.5 text-center tracking-widest"
-                  value={pinEntry}
+                  aria-label="Novo PIN de 4 algarismos"
+                  placeholder="4 algarismos"
+                  className="input w-40 text-center tracking-[0.4em]"
+                  value={pinEntry ?? ""}
                   onChange={(e) => setPinEntry(e.target.value.replace(/\D/g, ""))}
                 />
-                <button className="text-sm text-petroleo" onClick={savePin}>
-                  OK
+                <button className="btn-primary flex-1 min-h-12" disabled={!/^\d{4}$/.test(pinEntry ?? "")}>
+                  Guardar PIN
                 </button>
-              </span>
-            )
-          }
-        />
-      </section>
+              </form>
+            </Expand>
+          </div>
+        </div>
+      </Section>
 
-      <section className="card p-5">
-        <SectionTitle>Avançado</SectionTitle>
-        <button className="w-full text-left" onClick={() => setImporting(true)}>
-          <Row title="Importar extratos antigos" hint="CSV/XLSX do Santander, para meses antes da ligação" />
+      <Fold title="Avançado" sub="Extratos antigos e atalho Apple Pay">
+        <div className={`${divided} -mt-2`}>
+          <Item
+            title="Importar extratos antigos"
+            hint="CSV ou XLSX do Santander, para os meses antes da ligação"
+            onClick={() => setImporting(true)}
+          />
+          <Item title="Atalho Apple Pay" hint="Registar compras no momento, no iPhone" to="/apple-pay" />
+        </div>
+      </Fold>
+
+      <ImportStatement open={importing} onClose={() => setImporting(false)} onDone={() => {}} />
+
+      <div className="space-y-4 pt-2">
+        <button className="btn-ghost w-full min-h-12" onClick={() => signOut()}>
+          Terminar sessão
         </button>
-        <Row title="Atalho Apple Pay" hint="Registar compras no momento (iPhone)" to="/apple-pay" />
-      </section>
-
-      <ImportStatement open={importing} onClose={() => setImporting(false)} onDone={() => setImporting(false)} />
-
-      <button className="btn-ghost w-full" onClick={() => signOut()}>
-        Terminar sessão
-      </button>
-
-      <p className="text-center text-xs text-tinta/40 dark:text-creme/40">
-        Contas a Dois · v0.2.0
-      </p>
+        <p className="text-center text-xs text-tinta/60 dark:text-creme/50">Contas a Dois, versão 0.2.0</p>
+      </div>
     </div>
   );
 }

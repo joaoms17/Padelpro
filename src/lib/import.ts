@@ -97,7 +97,17 @@ export function detectTable(
 
     const inCol = find(IN_HINTS, [dateCol]);
     const outCol = find(OUT_HINTS, [dateCol, inCol]);
-    const amountCol = find(AMOUNT_HINTS, [dateCol, inCol, outCol]);
+    // Amount: try the hints in order ("montante" before "valor") and skip date
+    // columns, so "Data valor" in "Data Operação;Data valor;…;Montante" is not
+    // taken for the amount.
+    const notAmount = header
+      .map((h, idx) => (h.includes("data") || h.includes("date") ? idx : -1))
+      .filter((idx) => idx !== -1);
+    let amountCol = -1;
+    for (const hint of AMOUNT_HINTS) {
+      amountCol = find([hint], [dateCol, inCol, outCol, ...notAmount]);
+      if (amountCol !== -1) break;
+    }
     const split = inCol !== -1 && outCol !== -1;
     if (!split && amountCol === -1) continue;
 

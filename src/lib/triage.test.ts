@@ -82,7 +82,7 @@ describe("groupUncategorized", () => {
   const byLabel = (l: string) => groups.find((g) => g.label === l)!;
 
   it("groups by keyword, newest first, with totals", () => {
-    const uber = byLabel("Uber Eats");
+    const uber = byLabel("Uber Eats Portugal");
     expect(uber.rows.map((r) => r.booking_date)).toEqual(["2026-09-20", "2026-09-13"]);
     expect(uber.totalCents).toBe(5540);
     expect(uber.netCents).toBe(-5540);
@@ -131,6 +131,20 @@ describe("groupUncategorized", () => {
     expect(g.suggestion).toBe("sup");
     const [none] = groupUncategorized(rs, () => null);
     expect(none.suggestion).toBeNull();
+  });
+
+  it("names the group like the list: the full name when every movement has it", () => {
+    const gato = [t("2026-09-01", -3480, "COMPRA LOJA DO GATO PRETO"), t("2026-09-08", -1200, "COMPRA LOJA DO GATO PRETO")];
+    const [g] = groupUncategorized(gato);
+    expect(g.keyword).toBe("loja do gato");
+    expect(g.label).toBe("Loja do Gato Preto");
+    // The bank's clean name wins, as in the list.
+    const [clean] = groupUncategorized(gato.map((r) => ({ ...r, merchant_clean: "Gato Preto" })));
+    expect(clean.label).toBe("Gato Preto");
+    // Different names: the words they share.
+    const mixed = groupUncategorized([t("2026-09-01", -100, "COMPRA LOJA DO GATO PRETO"), t("2026-09-02", -100, "COMPRA LOJA DO GATO AZUL")]);
+    expect(mixed).toHaveLength(1);
+    expect(mixed[0].label).toBe("Loja do Gato");
   });
 });
 

@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Sheet } from "./Sheet";
+import { Segmented } from "./kit";
+import { StepSlide } from "./motion";
 import { useHousehold } from "@/data/household";
 import {
   parseDelimited,
@@ -25,6 +27,10 @@ export function ImportStatement({
 }) {
   const { householdId, contaCasa } = useHousehold();
   const [stage, setStage] = useState<Stage>("pick");
+  // Forward comes in from the right, back from the left; the first step
+  // just arrives with the sheet.
+  const [dir, setDir] = useState<1 | -1>(1);
+  const [moved, setMoved] = useState(false);
   const [rows, setRows] = useState<string[][]>([]);
   const [headerIndex, setHeaderIndex] = useState(0);
   const [mapping, setMapping] = useState<Mapping | null>(null);
@@ -32,13 +38,31 @@ export function ImportStatement({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function close() {
+  function go(next: Stage, d: 1 | -1) {
+    setDir(d);
+    setMoved(true);
+    setStage(next);
+  }
+
+  // A new import starts from the file. This runs when the sheet opens (before
+  // it is drawn), not when it closes, so the sheet slides away still showing
+  // what it showed.
+  useLayoutEffect(() => {
+    if (!open) return;
     setStage("pick");
+    setMoved(false);
     setRows([]);
+    setHeaderIndex(0);
     setMapping(null);
     setOutcome(null);
     setError(null);
-    onClose();
+  }, [open]);
+
+  function back() {
+    setRows([]);
+    setMapping(null);
+    setError(null);
+    go("pick", -1);
   }
 
   async function onFile(file: File) {
@@ -74,7 +98,7 @@ export function ImportStatement({
           dateFormat: "dmy",
         });
       }
-      setStage("map");
+      go("map", 1);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -94,7 +118,7 @@ export function ImportStatement({
       const built = buildImport(rows, mapping, headerIndex + 1);
       const res = await importTransactions(householdId, contaCasa.id, built.items);
       setOutcome(res);
-      setStage("done");
+      go("done", 1);
       // Auto-categorize the freshly imported movements (best-effort).
       if (res.inserted > 0) {
         runCategorize(householdId).catch(() => {});
@@ -112,16 +136,17 @@ export function ImportStatement({
   }
 
   const colOptions = header.map((h, i) => ({ i, label: h || `Coluna ${i + 1}` }));
+  const n = preview.items.length;
 
-  return (
-    <Sheet open={open} onClose={close} title="Importar extrato">
+  const step = (
+    <>
       {stage === "pick" && (
         <div className="space-y-4">
           <p className="text-sm text-tinta/60 dark:text-creme/60">
             Escolhe o ficheiro do extrato do Santander (CSV ou Excel). Os
             movimentos repetidos não são importados duas vezes.
           </p>
-          <label className="btn-primary w-full cursor-pointer">
+          <label className="btn-primary w-full min-h-12 cursor-pointer">
             Escolher ficheiro
             <input
               type="file"
@@ -154,20 +179,16 @@ export function ImportStatement({
           </div>
 
           <Field label="Valor">
-            <div className="flex rounded-full border border-areia dark:border-white/10 overflow-hidden text-sm mb-2">
-              {(["single", "split"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  onClick={() => updateMapping({ amountMode: mode })}
-                  className={`flex-1 py-2 ${
-                    mapping.amountMode === mode
-                      ? "bg-terracota text-creme dark:text-tinta"
-                      : "text-tinta/60 dark:text-creme/60"
-                  }`}
-                >
-                  {mode === "single" ? "Uma coluna" : "Débito/Crédito"}
-                </button>
-              ))}
+            <div className="mb-2">
+              <Segmented
+                label="Como vem o valor"
+                options={[
+                  { value: "single", label: "Uma coluna" },
+                  { value: "split", label: "Débito e crédito" },
+                ]}
+                value={mapping.amountMode}
+                onChange={(mode) => updateMapping({ amountMode: mode })}
+              />
             </div>
             {mapping.amountMode === "single" ? (
               <ColSelect
@@ -195,75 +216,90 @@ export function ImportStatement({
 
           <div>
             <div className="label">
-              Pré-visualização ({preview.items.length} movimentos
+              Pré-visualização ({n} {n === 1 ? "movimento" : "movimentos"}
               {preview.skippedRows > 0 && `, ${preview.skippedRows} linhas ignoradas`})
             </div>
-            <div className="card divide-y divide-areia/50 dark:divide-white/5 max-h-52 overflow-y-auto">
+            <div className="max-h-52 overflow-y-auto overscroll-contain rounded-2xl border border-areia dark:border-white/10 px-3 divide-y divide-areia/70 dark:divide-white/10">
               {preview.items.slice(0, 8).map((it) => (
                 <div
                   key={it.external_id}
-                  className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                  className="flex items-center justify-between gap-3 py-2 text-sm"
                 >
                   <span className="min-w-0">
                     <span className="block truncate">{it.description_raw}</span>
-                    <span className="text-xs text-tinta/50 dark:text-creme/50">
+                    <span className="text-xs text-tinta/60 dark:text-creme/50">
                       {formatDate(it.booking_date)}
                     </span>
                   </span>
-                  <span
-                    className={`tnum ${
-                      it.amount_cents >= 0 ? "text-petroleo" : "text-terracota"
-                    }`}
-                  >
+                  <span className={`shrink-0 tnum ${it.amount_cents > 0 ? "text-petroleo" : ""}`}>
                     {formatSigned(it.amount_cents)}
                   </span>
                 </div>
               ))}
-              {preview.items.length === 0 && (
-                <div className="px-3 py-4 text-sm text-tinta/50 dark:text-creme/50">
-                  Nenhum movimento reconhecido — ajusta as colunas acima.
+              {n === 0 && (
+                <div className="py-4 text-sm text-tinta/60 dark:text-creme/50">
+                  Nenhum movimento reconhecido. Ajusta as colunas acima.
                 </div>
               )}
             </div>
           </div>
 
           {error && <p className="text-sm text-terracota">{error}</p>}
-          <button
-            className="btn-primary w-full"
-            disabled={busy || preview.items.length === 0}
-            onClick={runImport}
-          >
-            {busy ? "A importar…" : `Importar ${preview.items.length} movimentos`}
-          </button>
+          <div className="space-y-2">
+            <button
+              className="btn-primary w-full min-h-12"
+              disabled={busy || n === 0}
+              onClick={runImport}
+            >
+              {busy ? "A importar…" : `Importar ${n} ${n === 1 ? "movimento" : "movimentos"}`}
+            </button>
+            <button className="press w-full min-h-10 text-sm font-medium text-tinta/60 dark:text-creme/60" disabled={busy} onClick={back}>
+              Escolher outro ficheiro
+            </button>
+          </div>
         </div>
       )}
 
       {stage === "done" && outcome && (
-        <div className="space-y-4 text-center">
-          <div className="text-4xl">✅</div>
-          <div className="space-y-1">
-            <p className="font-medium">{outcome.inserted} movimentos novos</p>
+        <div className="space-y-5">
+          <div>
+            <div className="font-display text-6xl leading-none tnum">{outcome.inserted}</div>
+            <p className="mt-2 text-tinta/70 dark:text-creme/70">
+              {outcome.inserted === 1 ? "movimento novo veio do extrato." : "movimentos novos vieram do extrato."}
+            </p>
             {outcome.coveredByBank > 0 && (
-              <p className="text-sm text-tinta/60 dark:text-creme/60">
+              <p className="mt-1 text-sm text-tinta/60 dark:text-creme/60">
                 {outcome.coveredByBank} já tinham vindo do banco e foram ignorados.
               </p>
             )}
             {outcome.duplicates > 0 && (
-              <p className="text-sm text-tinta/60 dark:text-creme/60">
+              <p className="mt-1 text-sm text-tinta/60 dark:text-creme/60">
                 {outcome.duplicates} já existiam e foram ignorados.
               </p>
             )}
           </div>
-          <button className="btn-primary w-full" onClick={close}>
+          <button className="btn-primary w-full min-h-12" onClick={onClose}>
             Concluir
           </button>
         </div>
+      )}
+    </>
+  );
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Importar extrato">
+      {moved ? (
+        <StepSlide step={stage} dir={dir}>
+          {step}
+        </StepSlide>
+      ) : (
+        step
       )}
     </Sheet>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <div className="label">{label}</div>

@@ -2,6 +2,13 @@ import { supabase } from "@/lib/supabase";
 import { matchBankCovered } from "@/lib/import";
 import type { Transaction, TransactionSource } from "@/lib/types";
 import type { ParsedTx } from "@/lib/import";
+import { restoreBatches, type FilingChange } from "@/lib/restore";
+
+/** Fired after movements are filed, confirmed or put back (the Movimentos badge listens). */
+export const REVIEW_CHANGED = "cad:review-changed";
+function reviewChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(REVIEW_CHANGED));
+}
 
 export interface TxFilters {
   householdId: string;
@@ -96,6 +103,7 @@ export async function setCategory(
     })
     .eq("id", transactionId);
   if (error) throw error;
+  reviewChanged();
 }
 
 /** Movements waiting for a category, plus those filed by a suggestion and not confirmed yet. */
@@ -135,6 +143,7 @@ export async function setCategoryMany(ids: string[], categoryId: string | null):
     if (error) throw error;
     changed += data?.length ?? 0;
   }
+  reviewChanged();
   return changed;
 }
 
@@ -149,6 +158,35 @@ export async function confirmSuggested(ids: string[]): Promise<void> {
       .not("category_id", "is", null);
     if (error) throw error;
   }
+  reviewChanged();
+}
+
+/**
+ * "Anular" after filing or confirming: puts back what each row held before,
+ * but only on rows that still hold exactly what the save wrote (category and
+ * source "manual"). Returns how many rows were put back.
+ */
+export async function restoreFiling(changes: FilingChange[]): Promise<number> {
+  let restored = 0;
+  for (const b of restoreBatches(changes)) {
+    for (let i = 0; i < b.ids.length; i += 100) {
+      let q = supabase
+        .from("transactions")
+        .update({
+          category_id: b.category_id,
+          category_source: b.category_source,
+          updated_at: new Date().toISOString(),
+        })
+        .in("id", b.ids.slice(i, i + 100))
+        .eq("category_source", "manual");
+      q = b.expect_category_id === null ? q.is("category_id", null) : q.eq("category_id", b.expect_category_id);
+      const { data, error } = await q.select("id");
+      if (error) throw error;
+      restored += data?.length ?? 0;
+    }
+  }
+  reviewChanged();
+  return restored;
 }
 
 /** One-off (kept out of the averages and the plan). */

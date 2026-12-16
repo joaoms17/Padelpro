@@ -3,7 +3,7 @@
 // checklist for the bank. Pure and testable.
 import { plain } from "@shared/suggest";
 import { addMonth, type Credit } from "./forecast";
-import { applePayPending, forecastParts, incomeProgress, mesadaRows, type ForecastItem } from "./esteMes";
+import { applePayPending, bankPending, forecastParts, incomeProgress, mesadaRows, type ForecastItem } from "./esteMes";
 import { formatEuros, monthName, monthShort, parseCents } from "./format";
 import { mesadaFor } from "./mesadas";
 import type { MesadaMonth } from "@shared/engine/mesadas.ts";
@@ -46,11 +46,15 @@ export function freqText(every: number): string {
   return `a cada ${n} meses`;
 }
 
+/** ["a", "b", "c"] → "a, b e c". */
+export function listText(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`;
+}
+
 /** ["2026-08", "2026-09"] → "ago e set" (or "agosto e setembro"). */
 export function monthsList(months: string[], long = false): string {
-  const names = months.map((m) => (long ? monthName(m) : monthShort(m).toLowerCase()));
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
+  return listText(months.map((m) => (long ? monthName(m) : monthShort(m).toLowerCase())));
 }
 
 /** An amount as typed in a euro field: "" / "850" / "12,50". */
@@ -375,8 +379,8 @@ export function projMonthLabel(month: string): string {
   return month.endsWith("-01") ? `${monthShort(month)} ${month.slice(0, 4)}` : monthShort(month);
 }
 
-/** "2026-12" → "dezembro 2026". */
-export const startLabel = (month: string) => `${monthName(month)} ${month.slice(0, 4)}`;
+/** "2026-12" → "dezembro de 2026". */
+export const startLabel = (month: string) => `${monthName(month)} de ${month.slice(0, 4)}`;
 
 export interface MonthRest extends ProjectionMonth {
   toCome: ForecastItem[];
@@ -387,8 +391,9 @@ export interface MonthRest extends ProjectionMonth {
  * The rest of the current month as Este mês forecasts it ("Previsão a 31"):
  * the balance today, plus what is still to come in (incomes not arrived yet,
  * Joana's Duet money not in the account yet), minus what is still to go out (contas fixas por pagar,
- * mesadas por sair, the dia a dia to the end, Apple Pay not taken yet). The
- * next months of the projection start from where this one ends.
+ * mesadas por sair, the dia a dia to the end, Apple Pay not taken yet, bank
+ * movements still pending). The next months of the projection start from
+ * where this one ends.
  */
 export function currentMonthRest(input: {
   balance: number;
@@ -400,7 +405,7 @@ export function currentMonthRest(input: {
   incomes: EngineIncome[];
   members: Pick<Member, "id" | "display_name" | "mesada_cents">[];
   mesadaMonths: MesadaMonth[];
-  txs: Pick<EngineTx, "booking_date" | "source" | "amount_cents">[];
+  txs: Pick<EngineTx, "booking_date" | "source" | "status" | "amount_cents">[];
   today: string;
   /** One month of house costs (F + V + A): ending below it is low. */
   casa: number;
@@ -426,6 +431,8 @@ export function currentMonthRest(input: {
         : null,
     mesadas: mesadaRows(input.members, input.sem, input.real, mesadaOf),
     applePay: applePayPending(input.txs, month, input.today),
+    // The bank's balance is the booked one: a pending card payment has still to leave it.
+    pending: bankPending(input.txs, month),
   });
   const entra = toCome.reduce((a, l) => a + l.cents, 0);
   const sai = toGo.reduce((a, l) => a + l.cents, 0);

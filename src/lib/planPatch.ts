@@ -101,13 +101,18 @@ export function unappliedChanges(
     for (let month = current > JOANA_FROM ? current : JOANA_FROM; month < plan.start_month && n < 24; month = addMonth(month, 1), n++) {
       const now = mesadaFor(m, month, overrides);
       const want = planMesada(plan, m.id, month);
-      if (now !== want) out.push(`Mesada ${who} em ${monthName(month)} (transição): ${formatEuros(now)} → ${formatEuros(want)}`);
+      if (now !== want) out.push(`Mesada ${who} em ${monthName(month)} (transição): de ${formatEuros(now)} para ${formatEuros(want)}`);
     }
     const now = mesadaFor(m, from, overrides);
     const want = planMesada(plan, m.id, from);
-    if (now !== want) out.push(`Mesada ${who}: ${formatEuros(now)} → ${formatEuros(want)}`);
+    if (now !== want) out.push(`Mesada ${who}: de ${formatEuros(now)} para ${formatEuros(want)}`);
   }
   const other = members.find((m) => m.mesada_day !== plan.mesada_day);
-  if (other) out.push(`Dia da transferência: ${other.mesada_day == null ? "—" : `dia ${other.mesada_day}`} → dia ${plan.mesada_day}`);
+  if (other)
+    out.push(
+      other.mesada_day == null
+        ? `Dia da transferência: passa a ser o dia ${plan.mesada_day}`
+        : `Dia da transferência: do dia ${other.mesada_day} para o dia ${plan.mesada_day}`,
+    );
   return out;
 }
