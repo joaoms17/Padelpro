@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/ui";
 import { Skeleton } from "@/components/kit";
-import { StepSlide, Swap } from "@/components/motion";
+import { Chevron, Expand, Swap } from "@/components/motion";
 import { useToast } from "@/components/Toast";
-import { BackToSettings } from "@/screens/Definicoes";
+import { BackToSettings, bankWords, LINE_TONE } from "@/screens/Definicoes";
 import { useHousehold } from "@/data/household";
-import { getConnection, startAuth, completeCallback, syncNow, daysUntil } from "@/data/bank";
+import { getConnection, startAuth, completeCallback, syncNow } from "@/data/bank";
 import { runCategorize } from "@/data/rules";
 import { formatCents } from "@/lib/format";
 import type { BankConnection } from "@/lib/types";
@@ -30,27 +30,6 @@ function isInstalledApp(): boolean {
 }
 
 const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-
-type Step = "estado" | "ligar";
-
-/** Back one step of the flow (the label shows on hover or keyboard focus). */
-function StepBack({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Voltar ao estado da ligação"
-      className="compact press -ml-2 inline-flex items-center h-10 min-w-10 px-2 rounded-full text-tinta/60 dark:text-creme/60 hover:bg-areia/50 dark:hover:bg-white/5"
-    >
-      <span className="w-6 h-6 flex items-center justify-center">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-5 h-5">
-          <path d="m15 6-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-      <span className="compact-label text-sm font-medium">Voltar</span>
-    </button>
-  );
-}
 
 /** The shape of the status while it loads. */
 function StatusSkeleton() {
@@ -80,10 +59,6 @@ export function LigarBanco() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"auth" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The flow: the state of the connection, then the step that opens the bank.
-  const [step, setStep] = useState<Step>("estado");
-  const [dir, setDir] = useState<1 | -1>(1);
-  const [moved, setMoved] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!householdId) return;
@@ -98,19 +73,13 @@ export function LigarBanco() {
     void refresh();
   }, [refresh]);
 
-  function go(next: Step, d: 1 | -1) {
-    setError(null);
-    setDir(d);
-    setStep(next);
-    setMoved(true);
-    window.scrollTo({ top: 0 });
-  }
-
   // The bank authorization hops to the Santander app and comes back in the
   // default browser; from the installed app that is a different browser
   // session, so Enable Banking reports "Authentication session has expired".
   const installed = isInstalledApp();
   const [copied, setCopied] = useState(false);
+  // In the installed app, while the connection is fine, how to renew opens on demand.
+  const [howTo, setHowTo] = useState(false);
   const pageUrl = `${window.location.origin}/ligar-banco`;
 
   async function copyLink() {
@@ -142,7 +111,11 @@ export function LigarBanco() {
       // A partial sync (one account failed) still imported the others.
       const r = await syncNow(householdId);
       if (r.error) setError(r.error);
-      if (!r.error || r.processed > 0) toast({ message: `${r.processed} movimentos sincronizados.` });
+      if (!r.error || r.processed > 0)
+        toast({
+          message:
+            r.processed === 1 ? "1 movimento sincronizado." : `${r.processed} movimentos sincronizados.`,
+        });
       if (r.processed > 0) {
         await runCategorize(householdId).catch(() => {});
       }
@@ -154,20 +127,25 @@ export function LigarBanco() {
     }
   }
 
-  const days = daysUntil(conn?.valid_until ?? null);
-  const expired = days != null && days < 0;
-  const expiringSoon = days != null && days >= 0 && days <= 14;
-  const active = conn?.status === "active" && !expired;
+  const words = bankWords(conn, conn ? { syncedAt: fmtDateTime(conn.last_sync_at) } : undefined);
+  const { active, soon: expiringSoon } = words;
 
-  const headline = active
-    ? "Santander ligado"
-    : expired
-      ? "A ligação expirou"
-      : conn
-        ? "Ligação inativa"
-        : "Banco por ligar";
+  // How to connect from the installed app: open this page in Safari or on a computer.
+  const elsewhere = (
+    <div className="space-y-3">
+      <p className="font-medium text-amber-800 dark:text-amber-300">Liga o banco no Safari ou no computador</p>
+      <p className="text-sm text-tinta/70 dark:text-creme/70 leading-relaxed">
+        Na app instalada, o banco volta para o Safari, que não tem a sessão da autorização, e ela expira. Abre este
+        endereço no computador (recomendado) ou no Safari e entra com a tua conta:
+      </p>
+      <p className="text-xs break-all font-mono py-2 border-y border-areia/70 dark:border-white/10">{pageUrl}</p>
+      <button className="btn-ghost w-full min-h-12" onClick={copyLink}>
+        <Swap id={copied}>{copied ? "Copiado" : "Copiar endereço"}</Swap>
+      </button>
+    </div>
+  );
 
-  const statusStep = (
+  return (
     <div className="space-y-6">
       <div className="space-y-2">
         <BackToSettings />
@@ -179,33 +157,19 @@ export function LigarBanco() {
       ) : (
         <>
           <div className="space-y-1.5">
-            <p className={`text-2xl font-display leading-tight ${expired ? "text-terracota" : ""}`}>{headline}</p>
-            {conn ? (
-              <p className="text-tinta/60 dark:text-creme/60">
-                Última sincronização: {fmtDateTime(conn.last_sync_at)}.
+            <p className={`text-2xl font-display leading-tight ${words.bad ? "text-terracota" : ""}`}>
+              {words.headline}
+            </p>
+            {words.lines.map((l) => (
+              <p key={l.text} className={l.tone ? LINE_TONE[l.tone] : "text-tinta/60 dark:text-creme/60"}>
+                {l.text}
               </p>
-            ) : (
-              <p className="text-tinta/60 dark:text-creme/60">
-                Liga o Santander para os movimentos e o saldo entrarem sozinhos.
-              </p>
-            )}
-            {(expiringSoon || expired) && (
-              <p className={expired ? "text-terracota" : "text-amber-800 dark:text-amber-300"}>
-                {expired
-                  ? "A ligação expirou. Renova para voltar a sincronizar."
-                  : `A ligação ao Santander expira em ${days} dias. Renova quando puderes.`}
-              </p>
-            )}
+            ))}
           </div>
 
           {conn && (
             <dl className="text-sm divide-y divide-areia/70 dark:divide-white/10 border-y border-areia/70 dark:border-white/10">
               <Line k="Banco" v={conn.aspsp_name} />
-              <Line
-                k="Consentimento"
-                v={days == null ? "—" : expired ? "Expirado" : `Expira em ${days} dias`}
-                tone={expired ? "bad" : expiringSoon ? "warn" : undefined}
-              />
               {contaCasa && <Line k="Saldo da Conta Casa" v={formatCents(contaCasa.balance_cents)} />}
             </dl>
           )}
@@ -222,76 +186,56 @@ export function LigarBanco() {
                 <Swap id={busy === "sync"}>{busy === "sync" ? "A sincronizar…" : "Sincronizar agora"}</Swap>
               </button>
             )}
-            <button
-              className={`${active ? "btn-ghost" : "btn-primary"} w-full min-h-12`}
-              disabled={busy !== null}
-              onClick={() => go("ligar", 1)}
-            >
-              {conn ? "Renovar ligação" : "Ligar banco"}
-            </button>
+            {!installed ? (
+              // Straight to the bank: one tap from here.
+              <button
+                className={`${active ? "btn-ghost" : "btn-primary"} w-full min-h-12`}
+                disabled={busy !== null}
+                onClick={connect}
+              >
+                <Swap id={busy === "auth"}>
+                  {busy === "auth" ? "A abrir o Santander…" : conn ? "Renovar a ligação no Santander" : "Ligar ao Santander"}
+                </Swap>
+              </button>
+            ) : active && !expiringSoon ? (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={howTo}
+                  className="btn-ghost w-full min-h-12 gap-2"
+                  onClick={() => setHowTo((o) => !o)}
+                >
+                  Renovar ligação
+                  <Chevron open={howTo} />
+                </button>
+                <Expand open={howTo}>
+                  <div className="pt-4">{elsewhere}</div>
+                </Expand>
+              </div>
+            ) : (
+              elsewhere
+            )}
           </div>
 
-          <p className="text-xs text-tinta/60 dark:text-creme/50 leading-relaxed">
-            A sincronização automática corre duas vezes por dia.
-          </p>
+          <div className="space-y-2 text-xs text-tinta/60 dark:text-creme/60 leading-relaxed">
+            {!installed && (
+              <p>
+                {conn ? "Ao renovar" : "Ao ligar"}, confirmas o acesso no Santander e o banco volta para esta página.
+                A app só lê os movimentos e o saldo, nunca mexe em dinheiro.
+              </p>
+            )}
+            {!installed && isMobile() && (
+              <p>
+                No telemóvel, faz isto no <b>browser predefinido</b> (normalmente o Safari): depois de confirmares na
+                app do Santander, o banco volta sempre para esse browser. No computador é mais simples.
+              </p>
+            )}
+            {installed && <p>A app só lê os movimentos e o saldo, nunca mexe em dinheiro.</p>}
+            <p>A sincronização automática corre duas vezes por dia.</p>
+          </div>
         </>
       )}
     </div>
-  );
-
-  const connectStep = (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <StepBack onClick={() => go("estado", -1)} />
-        <PageHeader
-          title={conn ? "Renovar ligação" : "Ligar banco"}
-          subtitle="Vais confirmar o acesso no Santander. No fim, o banco volta para esta página."
-        />
-      </div>
-
-      {installed ? (
-        <div className="space-y-3">
-          <p className="font-medium text-amber-800 dark:text-amber-300">Liga o banco no Safari ou no computador</p>
-          <p className="text-sm text-tinta/70 dark:text-creme/70 leading-relaxed">
-            Na app instalada, o banco volta para o Safari, que não tem a sessão da autorização, e ela expira. Abre este
-            endereço no computador (recomendado) ou no Safari e entra com a tua conta:
-          </p>
-          <p className="text-xs break-all font-mono py-2 border-y border-areia/70 dark:border-white/10">{pageUrl}</p>
-          <button className="btn-ghost w-full min-h-12" onClick={copyLink}>
-            <Swap id={copied}>{copied ? "Copiado" : "Copiar endereço"}</Swap>
-          </button>
-        </div>
-      ) : (
-        isMobile() && (
-          <p className="text-sm text-tinta/70 dark:text-creme/70 leading-relaxed">
-            No telemóvel, faz isto no <b>browser predefinido</b> (normalmente o Safari): depois de confirmares na app
-            do Santander, o banco volta sempre para esse browser. No computador é mais simples.
-          </p>
-        )
-      )}
-
-      <p className="text-sm text-tinta/60 dark:text-creme/60 leading-relaxed">
-        A app nunca mexe em dinheiro: lê apenas os movimentos e o saldo.
-      </p>
-
-      {error && <p className="text-sm text-terracota">{error}</p>}
-
-      {!installed && (
-        <button className="btn-primary w-full min-h-12" disabled={busy !== null} onClick={connect}>
-          <Swap id={busy === "auth"}>{busy === "auth" ? "A abrir o banco…" : "Continuar no Santander"}</Swap>
-        </button>
-      )}
-    </div>
-  );
-
-  const content = step === "estado" ? statusStep : connectStep;
-  // The first view just shows; only moving between steps slides.
-  return moved ? (
-    <StepSlide step={step} dir={dir}>
-      {content}
-    </StepSlide>
-  ) : (
-    content
   );
 }
 

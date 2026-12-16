@@ -88,6 +88,16 @@ export function Regras() {
   // The categories as they are now, for an "Anular" tapped a few seconds later.
   const cats = useRef(categoriesById);
   cats.current = categoriesById;
+  // Deleted rules already being put back: each comes back once at most.
+  const restoring = useRef(new Set<string>());
+  // "Anular" can be tapped after leaving this screen.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // A short pulse on the rule that was just saved.
   useEffect(() => {
@@ -171,11 +181,18 @@ export function Regras() {
     toast({ message: "Regra apagada", action: { label: "Anular", onClick: () => void restore(r) } });
   }
 
+  /**
+   * "Anular": create the deleted rule again, once. The toast is global, so
+   * this may run after the user has left Regras: a failure is told through a
+   * toast, never through this screen's error line.
+   */
   async function restore(r: Rule) {
-    setError(null);
+    if (restoring.current.has(r.id)) return;
+    restoring.current.add(r.id);
+    if (mounted.current) setError(null);
     // Its category was removed meanwhile: it would come back somewhere else.
     if (!cats.current.has(r.category_id)) {
-      setError("A categoria desta regra foi removida entretanto, por isso a regra não voltou.");
+      toast({ message: "A categoria desta regra foi removida, por isso a regra não voltou." });
       return;
     }
     try {
@@ -188,10 +205,11 @@ export function Regras() {
         priority: r.priority,
         createdBy: r.created_by,
       });
-      await load();
     } catch (e) {
-      setError(errorMessage(e));
+      toast({ message: `Não consegui repor a regra: ${errorMessage(e)}` });
+      return;
     }
+    if (mounted.current) await load().catch(() => {});
   }
 
   // Rules grouped by their category, in the same order as the category picker.
