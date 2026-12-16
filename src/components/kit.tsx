@@ -42,7 +42,7 @@ export function Pill({ tone = "grey", children }: { tone?: "green" | "amber" | "
   const cls = {
     green: "bg-petroleo/10 text-petroleo",
     amber: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-    grey: "bg-tinta/5 text-tinta/60 dark:bg-white/10 dark:text-creme/60",
+    grey: "bg-tinta/5 text-tinta/70 dark:bg-white/10 dark:text-creme/60",
     red: "bg-terracota/10 text-terracota",
   }[tone];
   return <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
