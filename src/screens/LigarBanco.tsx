@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/ui";
-import { Skeleton } from "@/components/kit";
+import { Skeleton, Loading } from "@/components/kit";
 import { Chevron, Expand, Swap } from "@/components/motion";
 import { useToast } from "@/components/Toast";
 import { BackToSettings, bankWords, LINE_TONE } from "@/screens/Definicoes";
@@ -60,10 +60,15 @@ export function LigarBanco() {
   const [busy, setBusy] = useState<"auth" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!householdId) return;
     try {
       setConn(await getConnection(householdId));
+      setLoadError(null);
+    } catch (e) {
+      // Not knowing the state is not the same as "not connected".
+      setLoadError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -154,6 +159,14 @@ export function LigarBanco() {
 
       {loading ? (
         <StatusSkeleton />
+      ) : loadError ? (
+        <Loading
+          error={loadError}
+          onRetry={() => {
+            setLoading(true);
+            void refresh();
+          }}
+        />
       ) : (
         <>
           <div className="space-y-1.5">

@@ -7,11 +7,12 @@ export const BANK_CALLBACK_PATH = "/ligar-banco/callback";
 export async function getConnection(
   householdId: string,
 ): Promise<BankConnection | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("bank_connections")
     .select("*")
     .eq("household_id", householdId)
     .maybeSingle();
+  if (error) throw error;
   return (data as BankConnection) ?? null;
 }
 

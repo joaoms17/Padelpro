@@ -4,11 +4,12 @@ import { isUsableKeyword, matchesKeyword, normalizeKeyword } from "@shared/categ
 import type { Rule } from "@/lib/types";
 
 export async function listRules(householdId: string): Promise<Rule[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("rules")
     .select("*")
     .eq("household_id", householdId)
     .order("priority");
+  if (error) throw error;
   return (data as Rule[]) ?? [];
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader, EmptyState } from "@/components/ui";
-import { Skeleton } from "@/components/kit";
+import { Loading, Skeleton } from "@/components/kit";
 import { Expand, PlusX, Swap } from "@/components/motion";
 import { useToast } from "@/components/Toast";
 import { Sheet } from "@/components/Sheet";
@@ -65,10 +65,15 @@ export function Regras() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (!householdId) return;
     try {
       setRules(await listRules(householdId));
+      setLoadError(null);
+    } catch (e) {
+      // A failed load is not "no rules yet".
+      setLoadError(errorMessage(e));
     } finally {
       setLoaded(true);
     }
@@ -297,7 +302,15 @@ export function Regras() {
         />
       )}
 
-      {!loaded ? (
+      {loaded && loadError ? (
+        <Loading
+          error={loadError}
+          onRetry={() => {
+            setLoaded(false);
+            void load();
+          }}
+        />
+      ) : !loaded ? (
         <div className="space-y-6 skeleton-wait" role="status" aria-label="A carregar">
           {[0, 1].map((g) => (
             <div key={g} className="space-y-3">
