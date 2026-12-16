@@ -1,6 +1,5 @@
 // Add, change or remove something that comes in regularly (ordenado,
-// despesas de representação, renda…). Used by the Plano ("O que entra
-// todos os meses").
+// despesas de representação, renda…). Used by the Plano ("O que entra").
 import { useEffect, useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { createIncome, deleteIncome, updateIncome, type IncomeInput } from "@/data/incomes";
@@ -51,6 +50,9 @@ export function amountText(i: { amount_cents: number; parts: number }) {
     : formatCents(i.amount_cents);
 }
 
+/** "a, b e c". */
+const listText = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`);
+
 export function IncomeSheet({
   draft,
   householdId,
@@ -58,6 +60,7 @@ export function IncomeSheet({
   month,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   draft: IncomeDraft | null;
   householdId: string;
@@ -66,8 +69,10 @@ export function IncomeSheet({
   /** The current month (YYYY-MM). */
   month: string;
   onClose: () => void;
-  /** After a change: reload the screen's data. */
-  onSaved: () => Promise<void> | void;
+  /** After a change: reload the screen's data (`id`: the income changed, none when it is new). */
+  onSaved: (change: { id?: string; deleted?: boolean }) => Promise<void> | void;
+  /** Deleted: the screen can show the row leaving while the sheet closes. */
+  onDeleted?: (id: string) => void;
 }) {
   const [label, setLabel] = useState("");
   const [kind, setKind] = useState<IncomeKind>("outra");
@@ -109,18 +114,38 @@ export function IncomeSheet({
   // Months the next one can be in, given the frequency.
   const nextOptions = Array.from({ length: every }, (_, i) => addMonth(month, i));
 
-  async function run(fn: () => Promise<void>) {
+  async function run(fn: () => Promise<void>, id?: string) {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await onSaved();
+      await onSaved({ id });
       onClose();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  // Deleting asks first (see the "Apagar…" button). An undo would have to
+  // create it again, which gives it a new place in the list and turns a
+  // switched-off income back on, so it would not be the same income.
+  async function remove(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteIncome(id);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    // The sheet goes down and the row leaves the list at the same time.
+    onDeleted?.(id);
+    onClose();
+    await onSaved({ id, deleted: true });
   }
 
   const save = () => {
@@ -134,7 +159,7 @@ export function IncomeSheet({
       anchor_month: `${next}-01`,
       match_text: keyword,
     };
-    return run(() => (draft.id ? updateIncome(draft.id, input) : createIncome(householdId, input)));
+    return run(() => (draft.id ? updateIncome(draft.id, input) : createIncome(householdId, input)), draft.id);
   };
 
   return (
@@ -164,7 +189,8 @@ export function IncomeSheet({
                   setKind(k);
                   setKindTouched(true);
                 }}
-                className={`rounded-2xl border px-3 py-2 text-sm text-left ${
+                aria-pressed={kind === k}
+                className={`press min-h-10 rounded-2xl border px-3 py-2 text-sm text-left ${
                   kind === k
                     ? "bg-tinta text-creme border-tinta dark:bg-creme dark:text-tinta dark:border-creme"
                     : "border-areia dark:border-white/10 text-tinta/70 dark:text-creme/70"
@@ -255,10 +281,9 @@ export function IncomeSheet({
               ? "Sem palavra-chave, a app assume que entrou depois do dia indicado."
               : matches.length === 0
                 ? "Nenhum movimento dos últimos meses com esta palavra e um valor parecido."
-                : `Últimos: ${matches
-                    .slice(0, 3)
-                    .map((c) => `${formatCents(c.amount_cents)} a ${c.booking_date.slice(8, 10)}/${c.booking_date.slice(5, 7)}`)
-                    .join(" · ")}`}
+                : `Últimos: ${listText(
+                    matches.slice(0, 3).map((c) => `${formatCents(c.amount_cents)} a ${c.booking_date.slice(8, 10)}/${c.booking_date.slice(5, 7)}`),
+                  )}.`}
           </p>
         </div>
 
@@ -271,16 +296,12 @@ export function IncomeSheet({
         {draft.id && (
           <div className="pt-2 border-t border-areia/50 dark:border-white/5">
             {!confirmDelete ? (
-              <button className="text-sm text-terracota" onClick={() => setConfirmDelete(true)}>
+              <button className="press min-h-10 -ml-1 px-1 text-sm font-medium text-terracota" onClick={() => setConfirmDelete(true)}>
                 Apagar…
               </button>
             ) : (
-              <button
-                className="btn-ghost w-full text-terracota"
-                disabled={busy}
-                onClick={() => run(() => deleteIncome(draft.id!))}
-              >
-                Confirmar: apagar esta entrada prevista
+              <button className="btn-ghost w-full text-terracota swap-in" disabled={busy} onClick={() => void remove(draft.id!)}>
+                {busy ? "A apagar…" : "Confirmar: apagar esta entrada prevista"}
               </button>
             )}
           </div>

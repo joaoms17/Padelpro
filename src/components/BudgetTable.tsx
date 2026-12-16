@@ -4,10 +4,14 @@
 import { useEffect, useRef, useState } from "react";
 import { centsInput, euroNum, parseInput, type BudgetRow } from "@/lib/planView";
 import { monthShort } from "@/lib/format";
+import { usePulse } from "@/components/motion";
 
 /**
  * A euro amount typed by hand. `onChange` on every valid keystroke (live
  * totals), `onCommit` on blur or Enter with the final value (null: empty).
+ * The field gives a short pulse when a new value is committed (it is being
+ * saved) and when a new value arrives from outside ("Usar as médias", the
+ * other phone).
  */
 export function EuroInput({
   value,
@@ -30,23 +34,32 @@ export function EuroInput({
   disabled?: boolean;
 }) {
   const [text, setText] = useState(centsInput(value));
+  const shownText = useRef(text);
+  shownText.current = text;
   const focused = useRef(false);
+  /** The value when the field was focused: a commit pulses only if it changed. */
+  const atFocus = useRef(value);
+  const [pulse, firePulse] = usePulse();
 
   // Follow the value from outside ("Usar as médias", a reload) unless typing.
   useEffect(() => {
-    if (!focused.current) setText(centsInput(value));
-  }, [value]);
+    if (focused.current) return;
+    const next = centsInput(value);
+    if (next === shownText.current) return;
+    setText(next);
+    firePulse();
+  }, [value, firePulse]);
 
   const cls =
     size === "sm"
-      ? "w-full rounded-lg border border-areia dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-1.5 py-1 text-right text-xs tnum text-tinta dark:text-creme outline-none focus:border-petroleo focus:ring-2 focus:ring-petroleo/20 disabled:opacity-50"
+      ? "w-full h-10 rounded-lg border border-areia dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-1.5 text-right text-[0.8125rem] tnum text-tinta dark:text-creme outline-none focus:border-petroleo focus:ring-2 focus:ring-petroleo/20 disabled:opacity-50"
       : "input tnum text-right pr-9";
 
   const input = (
     <input
       id={id}
       aria-label={label}
-      className={cls}
+      className={`${cls} ${pulse}`}
       inputMode="decimal"
       enterKeyHint="done"
       placeholder={placeholder ?? (size === "sm" ? "—" : "0")}
@@ -54,6 +67,7 @@ export function EuroInput({
       disabled={disabled}
       onFocus={() => {
         focused.current = true;
+        atFocus.current = value;
       }}
       onChange={(e) => {
         setText(e.target.value);
@@ -71,6 +85,7 @@ export function EuroInput({
           return;
         }
         setText(centsInput(v));
+        if (v !== atFocus.current) firePulse();
         onCommit?.(v);
       }}
     />
@@ -121,7 +136,7 @@ export function BudgetTable({
           </td>
         ))}
         <td className="py-1.5 px-0.5 text-right text-xs tnum font-medium">{euroNum(r.mean)}</td>
-        <td className="py-1 pl-1.5">
+        <td className="py-0.5 pl-1.5">
           {isCovered ? (
             <span className="block text-right text-[11px] leading-tight">na mesada</span>
           ) : (
