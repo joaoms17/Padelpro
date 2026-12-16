@@ -12,7 +12,7 @@ describe("catIcon", () => {
     expect(catIcon("Casa e outras compras")).toBe("🛍️");
     expect(catIcon("Uber Eats e entregas")).toBe("🛵");
   });
-  it("falls back to a dot", () => {
-    expect(catIcon("Xpto")).toBe("•");
+  it("falls back to no picture (an empty slot, not a dot)", () => {
+    expect(catIcon("Xpto")).toBe("");
   });
 });

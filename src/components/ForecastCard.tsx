@@ -21,10 +21,12 @@ export function ForecastCard({
   const last = monthDay(month, "last");
   if (balanceToday == null) {
     return (
-      <div className="card p-5 text-sm text-tinta/60 dark:text-creme/60">
-        Sem saldo do banco ainda — a previsão para {last} aparece quando o banco for atualizado.{" "}
-        <Link to="/ligar-banco" className="text-petroleo dark:text-petroleo font-medium">Ligar o banco</Link>
-      </div>
+      <p className="py-3.5 text-sm text-tinta/60 dark:text-creme/60">
+        Ainda não há saldo do banco: a previsão para {last} aparece quando o banco for atualizado.{" "}
+        <Link to="/ligar-banco" className="text-petroleo dark:text-petroleo font-semibold">
+          Ligar o banco
+        </Link>
+      </p>
     );
   }
   const come = toCome.filter((l) => l.cents > 0);
@@ -38,12 +40,12 @@ export function ForecastCard({
       title="Saldo no fim do mês"
       sub={
         <>
-          hoje <Eur cents={balanceToday} /> · previsão a {last}
+          hoje <Eur cents={balanceToday} />, previsão a {last}
         </>
       }
-      right={<Eur cents={end} className={`text-2xl font-display ${tone}`} />}
+      right={<Eur cents={end} className={`text-xl font-display ${tone}`} />}
     >
-      <div className="text-sm divide-y divide-areia/60 dark:divide-white/10">
+      <div className="text-sm divide-y divide-areia/70 dark:divide-white/10">
         <Line label="Saldo hoje" cents={balanceToday} />
         <div className="py-1.5">
           <Line label="Ainda vai entrar" cents={comeTotal} sign="+" bare />
