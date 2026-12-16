@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  agreeEuros,
   balanceEnds,
   casaArrendada,
   compactEuros,
@@ -262,6 +263,25 @@ describe("compare table", () => {
     // Not part of "Entrou".
     expect(withDuet[0]).toEqual(row("entrou"));
     expect(compareRows([augS, sepS], [aug, sep], averages, members, null).some((r) => r.key === "joana-duet")).toBe(false);
+  });
+
+  it("with Duet: the row says its average is over the plan's months, not the ones shown", () => {
+    const duet = (count: number | undefined, average: number | null = 150000) =>
+      compareRows([augS, sepS], [aug, sep], averages, members, { byMonth: {}, average, count }).find((r) => r.key === "joana-duet")!;
+    expect(duet(12).note).toBe("média de 12 meses");
+    expect(duet(1).note).toBe("média de 1 mês");
+    expect(duet(undefined).note).toBeUndefined();
+    expect(duet(12, null).note).toBeUndefined();
+    expect(row("joana").note).toBeUndefined();
+  });
+
+  it("a verb that agrees with the amount shown", () => {
+    expect(agreeEuros(130000, "chegou", "chegaram")).toBe("chegaram");
+    expect(agreeEuros(100, "chegou", "chegaram")).toBe("chegou");
+    expect(agreeEuros(149, "chegou", "chegaram")).toBe("chegou");
+    expect(agreeEuros(150, "chegou", "chegaram")).toBe("chegaram");
+    expect(agreeEuros(0, "chegou", "chegaram")).toBe("chegaram");
+    expect(agreeEuros(-100, "falta", "faltam")).toBe("falta");
   });
 
   it("compact amounts", () => {

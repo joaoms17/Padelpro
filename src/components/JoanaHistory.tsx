@@ -5,7 +5,7 @@ import { lastDayOf, loadDuetEvents, loadDuetReceipts, type DuetReceiptsResult, t
 import { useJoanaWaivers } from "@/data/incomes";
 import { addMonth } from "@/lib/forecast";
 import { JOANA_FROM } from "@/lib/month";
-import type { JoanaGap } from "@/lib/meses";
+import { agreeEuros, type JoanaGap } from "@/lib/meses";
 import { monthName, monthTitle } from "@/lib/format";
 import {
   bookedMonths,
@@ -20,8 +20,10 @@ import {
   type Receipt,
 } from "@/lib/joanaView";
 import type { MonthsView } from "@/lib/view";
-import { Bar, Eur, Section, Skeleton } from "./kit";
+import { Eur, Section, Skeleton } from "./kit";
 import { Chevron, Expand } from "./motion";
+// Plain amounts, not progress: grey bars, as on Este mês while nothing needs attention.
+import { Meter } from "./Resumo";
 
 const muted = "text-tinta/60 dark:text-creme/60";
 const faint = "text-tinta/60 dark:text-creme/50";
@@ -45,8 +47,16 @@ function Dated({ date, children }: { date: string; children: ReactNode }) {
   );
 }
 
-/** Joana's months on Duet: her monthly average first, then month by month, per project, what is booked and what reached the account. */
-export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsView }) {
+/**
+ * Joana's months on Duet: her monthly average first, then month by month, per
+ * project, what is booked and what reached the account.
+ *
+ * The big number is uncovered only when it arrives after a skeleton that was
+ * on screen: the page's (`reveal`) or this view's own Duet wait. When the view
+ * came in by a slide (`slid`), a Duet answer that lands during the slide just
+ * shows, so the two never play together.
+ */
+export function JoanaHistory({ data, view, reveal = false, slid = false }: { data: EngineData; view: MonthsView; reveal?: boolean; slid?: boolean }) {
   const current = view.current;
   const today = data.ctx.today;
   // One call each: the last 12 complete months and this one, and this month plus the next 6.
@@ -61,6 +71,14 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
       alive = false;
     };
   }, [from, today]);
+  // The Duet skeleton shows after 150 ms (skeleton-wait); after a slide, wait for it to end too.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (receipts) return;
+    const t = setTimeout(() => setWaited(true), slid ? 300 : 150);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipts]);
   useEffect(() => {
     let alive = true;
     setEvents(null);
@@ -115,7 +133,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
         <p className={`text-sm ${muted}`}>A ligação à Duet não está configurada, por isso não há histórico da Joana para mostrar.</p>
       ) : (
         <>
-          <Summary stats={stats} />
+          <Summary stats={stats} reveal={waited || reveal} />
 
           {rows.length > 0 && (
             <Section title="Mês a mês">
@@ -134,7 +152,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                           <Eur cents={r.cents} className="shrink-0 font-medium" />
                         </div>
                         <div className="mt-1.5">
-                          <Bar value={r.cents} max={stats.best?.cents ?? 0} />
+                          <Meter value={r.cents} max={stats.best?.cents ?? 0} />
                         </div>
                       </>
                     }
@@ -143,7 +161,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                         {plural(r.count, "pagamento", "pagamentos")}
                         {r.bank != null && (
                           <>
-                            , chegou <Eur cents={r.bank} /> à conta
+                            , {agreeEuros(r.bank, "chegou", "chegaram")} <Eur cents={r.bank} /> à conta
                             <GapNote gap={waivers ? r.gap : null} duet={r.cents} />
                           </>
                         )}
@@ -175,7 +193,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                     {plural(now.count, "pagamento", "pagamentos")}
                     {now.bank != null && (
                       <>
-                        , chegou <Eur cents={now.bank} /> à conta
+                        , {agreeEuros(now.bank, "chegou", "chegaram")} <Eur cents={now.bank} /> à conta
                         <GapNote gap={waivers ? now.gap : null} duet={now.cents} />
                       </>
                     )}
@@ -226,7 +244,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                       </span>
                     </div>
                     <div className="mt-1">
-                      <Bar value={p.share} max={1} />
+                      <Meter value={p.share} max={1} />
                     </div>
                   </div>
                 ))}
@@ -237,66 +255,74 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
         </>
       )}
 
-      <Section title="Transferências para a conta">
-        {odd.length > 0 && (
-          <div className="mb-3 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200 space-y-1">
-            <p className="font-medium">
-              {odd.length === 1 ? "Há 1 entrada" : `Há ${odd.length} entradas`} com o nome da Joana que não {odd.length === 1 ? "conta" : "contam"} como dela:
-            </p>
-            {odd.map((t) => (
-              <Link
-                key={t.id}
-                to={`/movimentos?mes=${t.booking_date.slice(0, 7)}&vista=entradas`}
-                className="press-row flex min-h-10 items-center justify-between gap-3 text-xs"
-              >
-                <Dated date={t.booking_date}>{t.description_raw}</Dated>
-                <Eur cents={t.amount_cents} className="shrink-0" />
-              </Link>
-            ))}
-            <p className="text-xs">Se for dela, muda a categoria em Movimentos.</p>
-          </div>
-        )}
-        {transfers.length === 0 ? (
-          <p className={`text-sm ${muted}`}>Ainda não há movimentos do banco.</p>
-        ) : (
-          <div className={LIST}>
-            {transfers.map((m) => (
-              <div key={m.month} className="py-3 text-sm">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium">
-                    {monthTitle(m.month)}
-                    {m.month === current && <span className={`ml-2 text-xs font-normal ${faint}`}>até hoje</span>}
-                  </span>
-                  <Eur cents={m.cents} className="shrink-0 font-medium" />
-                </div>
-                {m.transfers.length === 0 ? (
-                  <p className={`text-xs ${faint}`}>Nenhuma transferência.</p>
-                ) : (
-                  <>
-                    <ul className="mt-1 space-y-0.5 text-xs">
-                      {m.transfers.map((t) => (
-                        <li key={t.id} className="flex items-baseline justify-between gap-3">
-                          <Dated date={t.date}>{t.title}</Dated>
-                          <Eur cents={t.cents} className="shrink-0" />
-                        </li>
-                      ))}
-                    </ul>
-                    <Link to={`/movimentos?mes=${m.month}&vista=entradas&linha=joana`} className={`inline-flex min-h-10 items-center text-xs ${LINK}`}>
-                      Ver em Movimentos
-                    </Link>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </Section>
+      {/* Only once Duet has answered: shown earlier, the month rows would land above it and push it off the screen. */}
+      {receipts && <Transfers odd={odd} transfers={transfers} current={current} />}
     </div>
   );
 }
 
+/** Her transfers into the account, month by month (with any entry in her name the app doesn't count as hers). */
+function Transfers({ odd, transfers, current }: { odd: EngineData["txs"]; transfers: ReturnType<typeof joanaTransfers>; current: string }) {
+  return (
+    <Section title="Transferências para a conta">
+      {odd.length > 0 && (
+        <div className="mb-3 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200 space-y-1">
+          <p className="font-medium">
+            {odd.length === 1 ? "Há 1 entrada" : `Há ${odd.length} entradas`} com o nome da Joana que não {odd.length === 1 ? "conta" : "contam"} como dela:
+          </p>
+          {odd.map((t) => (
+            <Link
+              key={t.id}
+              to={`/movimentos?mes=${t.booking_date.slice(0, 7)}&vista=entradas`}
+              className="press-row flex min-h-10 items-center justify-between gap-3 text-xs"
+            >
+              <Dated date={t.booking_date}>{t.description_raw}</Dated>
+              <Eur cents={t.amount_cents} className="shrink-0" />
+            </Link>
+          ))}
+          <p className="text-xs">Se for dela, muda a categoria em Movimentos.</p>
+        </div>
+      )}
+      {transfers.length === 0 ? (
+        <p className={`text-sm ${muted}`}>Ainda não há movimentos do banco.</p>
+      ) : (
+        <div className={LIST}>
+          {transfers.map((m) => (
+            <div key={m.month} className="py-3 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate font-medium">
+                  {monthTitle(m.month)}
+                  {m.month === current && <span className={`ml-2 text-xs font-normal ${faint}`}>até hoje</span>}
+                </span>
+                <Eur cents={m.cents} className="shrink-0 font-medium" />
+              </div>
+              {m.transfers.length === 0 ? (
+                <p className={`text-xs ${faint}`}>Nenhuma transferência.</p>
+              ) : (
+                <>
+                  <ul className="mt-1 space-y-0.5 text-xs">
+                    {m.transfers.map((t) => (
+                      <li key={t.id} className="flex items-baseline justify-between gap-3">
+                        <Dated date={t.date}>{t.title}</Dated>
+                        <Eur cents={t.cents} className="shrink-0" />
+                      </li>
+                    ))}
+                  </ul>
+                  <Link to={`/movimentos?mes=${m.month}&vista=entradas&linha=joana`} className={`inline-flex min-h-10 items-center text-xs ${LINK}`}>
+                    Ver em Movimentos
+                  </Link>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 /** The one big number: her average month on Duet, the one the plan counts on. */
-function Summary({ stats }: { stats: ReturnType<typeof joanaStats> }) {
+function Summary({ stats, reveal }: { stats: ReturnType<typeof joanaStats>; reveal: boolean }) {
   const n = stats.months.length;
   if (stats.average == null) {
     return <p className={`text-sm ${muted}`}>Nada recebido na Duet nos últimos 12 meses completos.</p>;
@@ -304,16 +330,17 @@ function Summary({ stats }: { stats: ReturnType<typeof joanaStats> }) {
   const range = rangeLabel(stats.months);
   return (
     <section>
-      {/* It arrives after the Duet skeleton: uncovered once. */}
-      <div className="reveal">
-        <p className="font-display text-6xl leading-none tnum">
+      {/* Uncovered once, when it arrives after a skeleton that was on screen. */}
+      <div className={reveal ? "reveal" : undefined}>
+        <p className="font-display text-[4.25rem] leading-none tnum">
           <Eur cents={stats.average} />
           <span className={`ml-1 text-2xl ${muted}`}>/mês</span>
         </p>
       </div>
       <p className="mt-3">
         É o que a Joana recebe em média por mês na Duet, {n === 1 ? `em ${range}` : `nos ${n} meses completos ${range}`}. O{" "}
-        <Link to="/plano#joana" className={LINK}>
+        {/* Inside the sentence: the padding makes it a 40px target without moving the lines. */}
+        <Link to="/plano#joana" className={`${LINK} py-2.5`}>
           Plano
         </Link>{" "}
         conta com esta média.
@@ -423,7 +450,7 @@ function Booked({ booked, average }: { booked: ReturnType<typeof bookedMonths>; 
               <Eur cents={b.cents} className="shrink-0 font-medium" />
             </div>
             <div className="mt-1">
-              <Bar value={b.cents} max={max} tick={average != null && max > 0 ? average / max : undefined} />
+              <Meter value={b.cents} max={max} tick={average != null && max > 0 ? average / max : undefined} />
             </div>
           </div>
         ))}

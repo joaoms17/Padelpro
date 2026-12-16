@@ -15,8 +15,12 @@ import { Chevron, Expand } from "./motion";
 const MAX_MONTHS = 4;
 
 const faint = "text-tinta/60 dark:text-creme/50";
-const ghost = "text-tinta/30 dark:text-creme/30";
+/** Zeros and dashes: they recede next to the amounts, but stay readable (4.5:1). */
+const ghost = faint;
 const LINE = "border-t border-areia/70 dark:border-white/10";
+/** A footnote that leads somewhere: the whole line is the target, 40px tall. */
+const NOTE_LINK = "press-row flex min-h-10 items-center";
+const ACTION = "font-semibold text-petroleo dark:text-petroleo";
 const join = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`);
 
 /** The closed months side by side (sem pontuais) with the averages the plan uses. */
@@ -36,6 +40,7 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
   const duet = useMemo(() => {
     if (!receipts?.configured || receipts.error) return null;
     const s = joanaStats(receipts.receipts, current);
+    // count: the row says "média de N meses", since it isn't the mean of the months shown.
     return { byMonth: duetByMonth(receipts.receipts), average: s.average, count: s.months.length };
   }, [receipts, current]);
   const { months, sem, rows } = useMemo(() => {
@@ -89,7 +94,10 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
     const py = canOpen ? "py-3" : "py-2";
     const label = (
       <span className={`flex items-start gap-0.5 break-words leading-tight ${r.kind === "sub" ? "pl-2 text-tinta/70 dark:text-creme/70" : ""}`}>
-        <span className="min-w-0">{r.label}</span>
+        <span className="min-w-0">
+          {r.label}
+          {r.note && <span className={`block ${faint}`}>{r.note}</span>}
+        </span>
         {canOpen && <Chevron open={isOpen} className="mt-px w-3 h-3 text-tinta/60 dark:text-creme/50" />}
       </span>
     );
@@ -127,7 +135,8 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
     <div className="space-y-6">
       {avgMonths.length > 0 && (
         <section>
-          <p className={`font-display text-6xl leading-none tnum ${sobrou < 0 ? "text-terracota" : "text-petroleo"}`}>
+          {/* Neutral like every screen's big number; orange only when it is bad (it faltou). */}
+          <p className={`font-display text-[4.25rem] leading-none tnum ${sobrou < 0 ? "text-terracota dark:text-terracota" : ""}`}>
             <Eur cents={Math.abs(sobrou)} />
           </p>
           <p className="mt-3">
@@ -135,13 +144,11 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
             {avgMonths.length === 1 ? "mês" : "meses"} ({join(avgMonths.map((m) => monthName(m).slice(0, 3)))})
             {view.averages.provisorio && ", ainda com movimentos sem categoria"}.
           </p>
-          <p className={`mt-1 text-sm ${faint}`}>
-            Para médias mais fiáveis, importa extratos antigos em{" "}
-            <Link to="/definicoes" className="underline">
-              Definições
-            </Link>
-            , na parte Avançado.
-          </p>
+          <Link to="/definicoes" className={`${NOTE_LINK} mt-1 text-sm ${faint}`}>
+            <span className="min-w-0">
+              Para médias mais fiáveis, importa extratos antigos: em <span className={ACTION}>Definições</span>, abre Avançado.
+            </span>
+          </Link>
         </section>
       )}
 
@@ -171,22 +178,19 @@ export function MonthCompare({ view, members }: { view: MonthsView; members: { i
         <div className={`mt-2 space-y-1 text-[11px] ${faint}`}>
           <p>Sem pontuais (exceto a última linha). Toca em Contas fixas ou Dia a dia para ver as categorias.</p>
           {notEligible.size > 0 && (
-            <p className="text-amber-800 dark:text-amber-300">
-              * ainda com movimentos sem categoria
-              {outOfAverage.length > 0 && ", por isso fica fora da média"}.{" "}
-              <Link to={`/movimentos?mes=${[...notEligible][0]}&vista=categorizar`} className="underline">
-                Categorizar
-              </Link>
-            </p>
+            <Link to={`/movimentos?mes=${[...notEligible][0]}&vista=categorizar`} className={`${NOTE_LINK} text-amber-800 dark:text-amber-300`}>
+              <span className="min-w-0">
+                * ainda com movimentos sem categoria
+                {outOfAverage.length > 0 && ", por isso fica fora da média"}. <span className={ACTION}>Categorizar</span>
+              </span>
+            </Link>
           )}
           {duet && (
-            <p>
-              Joana na Duet: o que recebeu lá (não soma no Entrou); a média é a do Plano
-              {duet.count > 0 && `, de ${duet.count} ${duet.count === 1 ? "mês" : "meses"}`}.{" "}
-              <Link to="/meses/joana" className="underline">
-                Histórico
-              </Link>
-            </p>
+            <Link to="/meses/joana" className={NOTE_LINK}>
+              <span className="min-w-0">
+                Joana na Duet: o que recebeu lá (não soma no Entrou), com a média do Plano. <span className={ACTION}>Ver o histórico</span>
+              </span>
+            </Link>
           )}
           {receipts?.error && <p className="text-terracota dark:text-terracota">Não consegui ver a Duet: {receipts.error}</p>}
           {hidden > 0 && <p>Mostro os últimos {MAX_MONTHS} meses fechados.</p>}
