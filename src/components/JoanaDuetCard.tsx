@@ -4,14 +4,17 @@ import type { DuetMonth } from "@/data/duet";
 import { saveJoanaWaiver, useJoanaWaivers } from "@/data/incomes";
 import { errorMessage } from "@/lib/errors";
 import { joanaGap } from "@/lib/meses";
-import { Eur } from "./kit";
+import { Eur, Skeleton } from "./kit";
+import { Swap, usePulse } from "./motion";
+import { useToast } from "./Toast";
 
 const faint = "text-tinta/50 dark:text-creme/50";
+const small = "press shrink-0 inline-flex items-center min-h-10 text-xs font-medium disabled:opacity-50";
 
 /**
  * Joana's month: what she marked as received on Duet against what reached
  * the house account. From November she puts in everything she receives, so
- * the difference is still to arrive — unless it is marked as not owed
+ * the difference is still to arrive, unless it is marked as not owed
  * ("Não é dívida", kept per month). Before November it is only shown.
  * Hidden while Duet is not set up.
  */
@@ -31,73 +34,111 @@ export function JoanaDuetCard({
   owed?: boolean;
 }) {
   const { waivers, reload } = useJoanaWaivers(householdId);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // While it saves, the month already shows as it will be (and goes back if saving fails).
+  const [pending, setPending] = useState<{ cents: number | null } | null>(null);
+  const [pulse, firePulse] = usePulse();
+  const toast = useToast();
 
-  if (!duet) return <p className={`text-xs ${faint} py-1`}>A ver a Duet…</p>;
+  if (!duet) {
+    return (
+      <div className="skeleton-wait space-y-1.5 py-1" role="status" aria-label="A ver a Duet">
+        <Skeleton className="h-4 w-56 max-w-full" />
+        <Skeleton className="h-3 w-32" />
+      </div>
+    );
+  }
   if (!duet.configured) {
     return duet.error ? <p className={`text-xs ${faint} py-1`}>Não consegui ver a Duet: {duet.error}</p> : null;
   }
 
-  const gap = joanaGap(duet.cents, bankCents, waivers?.[month] ?? 0);
+  const saved = waivers?.[month] ?? null;
+  const gap = joanaGap(duet.cents, bankCents, pending ? (pending.cents ?? 0) : (saved ?? 0));
+  const busy = pending != null;
 
-  async function waive(cents: number | null) {
-    setBusy(true);
-    setError(null);
+  /** Saves the month's waiver; null when it worked, else the error. */
+  async function save(cents: number | null): Promise<string | null> {
+    setPending({ cents });
     try {
       await saveJoanaWaiver(householdId, month, cents);
       await reload();
+      return null;
     } catch (e) {
-      setError(errorMessage(e));
+      return errorMessage(e);
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
 
+  async function waive(cents: number | null) {
+    const before = saved;
+    setError(null);
+    const err = await save(cents);
+    if (err) {
+      setError(err);
+      return;
+    }
+    firePulse();
+    toast({
+      message: cents ? "Diferença marcada como não sendo dívida" : "A diferença volta a contar como em falta",
+      action: {
+        label: "Anular",
+        // Puts back exactly what the month had before.
+        onClick: () => void save(before).then((e) => e && toast({ message: `Não consegui anular: ${e}` })),
+      },
+    });
+  }
+
+  const state = gap.missing > 0 ? "missing" : gap.waived > 0 ? "waived" : "ok";
+
   return (
-    <div className="rounded-2xl bg-areia/40 dark:bg-white/5 px-3 py-2.5 text-sm space-y-1.5">
+    <div className={`rounded-2xl bg-areia/40 dark:bg-white/5 px-3 py-2.5 text-sm space-y-1.5 ${pulse}`}>
       <p>
-        Recebeu na Duet <Eur cents={duet.cents} className="font-medium" /> · chegou à conta <Eur cents={bankCents} className="font-medium" />
+        Recebeu <Eur cents={duet.cents} className="font-medium" /> na Duet e chegou <Eur cents={bankCents} className="font-medium" /> à conta.
       </p>
       {duet.count === 0 ? (
         <p className={`text-xs ${faint}`}>Nada marcado como recebido na Duet este mês.</p>
       ) : !owed ? (
         <p className={`text-xs ${faint}`}>
-          {duet.count} {duet.count === 1 ? "pagamento" : "pagamentos"} na Duet. Antes de novembro a Joana ainda não passava tudo para a conta — não é dívida.
+          {duet.count} {duet.count === 1 ? "pagamento" : "pagamentos"} na Duet. Antes de novembro a Joana ainda não passava tudo para a conta, por isso
+          não é dívida.
         </p>
-      ) : !waivers ? null : gap.missing > 0 ? (
-        <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 font-medium text-terracota dark:text-terracota">
-            Faltam <Eur cents={gap.missing} /> chegar à conta
-          </p>
-          <button
-            className="shrink-0 rounded-full border border-areia dark:border-white/10 px-3 py-1 text-xs active:opacity-60 disabled:opacity-50"
-            disabled={busy}
-            onClick={() => void waive(gap.gap)}
-          >
-            Não é dívida
-          </button>
-        </div>
-      ) : gap.waived === 0 ? (
-        <p className="font-medium text-petroleo dark:text-petroleo">✓ Chegou tudo</p>
-      ) : null}
-      {owed && waivers && gap.waived > 0 && (
-        <div className={`flex items-center justify-between gap-3 text-xs ${faint}`}>
-          <span className="min-w-0">
-            Diferença de <Eur cents={gap.waived} /> marcada como não sendo dívida
-          </span>
-          <button
-            className="shrink-0 font-medium text-petroleo dark:text-petroleo active:opacity-60 disabled:opacity-50"
-            disabled={busy}
-            onClick={() => void waive(null)}
-          >
-            Desfazer
-          </button>
-        </div>
+      ) : !waivers ? (
+        <Skeleton className="h-4 w-44" />
+      ) : (
+        <Swap id={state} className="w-full">
+          <div className="space-y-0.5">
+            {gap.missing > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="min-w-0 font-medium text-terracota dark:text-terracota">
+                  Faltam <Eur cents={gap.missing} /> chegar à conta.
+                </p>
+                <button
+                  className={`${small} rounded-full border border-areia dark:border-white/10 px-3.5`}
+                  disabled={busy}
+                  onClick={() => void waive(gap.gap)}
+                >
+                  Não é dívida
+                </button>
+              </div>
+            )}
+            {gap.waived > 0 && (
+              <div className={`flex items-center justify-between gap-3 text-xs ${faint}`}>
+                <span className="min-w-0">
+                  A diferença de <Eur cents={gap.waived} /> está marcada como não sendo dívida.
+                </span>
+                <button className={`${small} px-1 text-petroleo dark:text-petroleo`} disabled={busy} onClick={() => void waive(null)}>
+                  Desfazer
+                </button>
+              </div>
+            )}
+            {state === "ok" && <p className="font-medium text-petroleo dark:text-petroleo">✓ Chegou tudo à conta.</p>}
+          </div>
+        </Swap>
       )}
       {error && <p className="text-xs text-terracota dark:text-terracota">Não consegui guardar: {error}</p>}
-      <Link to="/meses/joana" className="block text-xs font-medium text-petroleo dark:text-petroleo active:opacity-60">
-        Histórico da Joana na Duet →
+      <Link to="/meses/joana" className="press-row inline-flex min-h-10 items-center text-xs font-medium text-petroleo dark:text-petroleo">
+        Histórico da Joana na Duet
       </Link>
     </div>
   );

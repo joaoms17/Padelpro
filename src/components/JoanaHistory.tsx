@@ -20,20 +20,32 @@ import {
   type Receipt,
 } from "@/lib/joanaView";
 import type { MonthsView } from "@/lib/view";
-import { Bar, Eur, Section } from "./kit";
+import { Bar, Eur, Section, Skeleton } from "./kit";
+import { Chevron, Expand } from "./motion";
 
 const muted = "text-tinta/60 dark:text-creme/60";
 const faint = "text-tinta/50 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
-const LINK = "font-medium text-petroleo dark:text-petroleo active:opacity-60";
+const LINK = "press-row font-medium text-petroleo dark:text-petroleo";
+const LIST = "divide-y divide-areia/70 dark:divide-white/10";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "2026-09-12" → "12/09". */
 const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const joanaCents = (view: MonthsView, m: string) => view.real.get(m)?.entradas.find((l) => l.key === "joana")?.cents ?? 0;
 
-/** Joana's months on Duet: averages for the plan, month by month, per project, what is booked and what reached the account. */
+/** A date and what it was, side by side (no separator dot). */
+function Dated({ date, children }: { date: string; children: ReactNode }) {
+  return (
+    <span className="min-w-0 flex gap-2">
+      <span className={`tnum shrink-0 ${faint}`}>{dayMonth(date)}</span>
+      <span className="min-w-0 truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Joana's months on Duet: her monthly average first, then month by month, per project, what is booked and what reached the account. */
 export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsView }) {
   const current = view.current;
   const today = data.ctx.today;
@@ -77,27 +89,37 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
     [list, eventList, current, view, waivers],
   );
   const booked = useMemo(() => (eventList ? bookedMonths(eventList, current) : []), [eventList, current]);
+  const several = stats.months.length > 1;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-2xl font-display">Joana · Duet</h2>
-        <p className={`text-sm ${muted}`}>A Joana põe na conta tudo o que recebe na Duet (a partir de novembro).</p>
-      </div>
-
+    <div className="space-y-8">
       {!receipts ? (
-        <p className={`text-sm ${faint}`}>A ver a Duet…</p>
+        <div className="skeleton-wait space-y-4" role="status" aria-label="A ver a Duet">
+          <Skeleton className="h-14 w-48" />
+          <Skeleton className="h-4 w-full max-w-xs" />
+          <div className="space-y-3 pt-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="flex justify-between gap-6">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-4 w-16" />
+                </div>
+                <Skeleton className="h-2 w-full" />
+              </div>
+            ))}
+          </div>
+        </div>
       ) : receipts.error ? (
         <p className={`text-sm ${NEG}`}>Não consegui ver a Duet: {receipts.error}</p>
       ) : !receipts.configured ? (
-        <p className={`card p-4 text-sm ${muted}`}>A ligação à Duet não está configurada.</p>
+        <p className={`text-sm ${muted}`}>A ligação à Duet não está configurada, por isso não há histórico da Joana para mostrar.</p>
       ) : (
         <>
           <Summary stats={stats} />
 
           {rows.length > 0 && (
             <Section title="Mês a mês">
-              <div className="card px-4 py-1 divide-y divide-areia/60 dark:divide-white/5">
+              <div className={LIST}>
                 {rows.map((r) => (
                   <Expandable
                     key={r.month}
@@ -106,8 +128,8 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="min-w-0 truncate font-medium">
                             {monthTitle(r.month)}
-                            {stats.months.length > 1 && stats.best?.month === r.month && <span className={`text-xs font-normal ${POS}`}> · melhor</span>}
-                            {stats.months.length > 1 && stats.weakest?.month === r.month && <span className={`text-xs font-normal ${faint}`}> · mais fraco</span>}
+                            {several && stats.best?.month === r.month && <span className={`ml-2 text-xs font-normal ${POS}`}>melhor</span>}
+                            {several && stats.weakest?.month === r.month && <span className={`ml-2 text-xs font-normal ${faint}`}>mais fraco</span>}
                           </span>
                           <Eur cents={r.cents} className="shrink-0 font-medium" />
                         </div>
@@ -121,27 +143,26 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                         {plural(r.count, "pagamento", "pagamentos")}
                         {r.bank != null && (
                           <>
-                            {" · chegou à conta "}
-                            <Eur cents={r.bank} />
+                            , chegou <Eur cents={r.bank} /> à conta
                             <GapNote gap={waivers ? r.gap : null} duet={r.cents} />
                           </>
                         )}
                       </>
                     }
-                    open={r.count > 0}
+                    canOpen={r.count > 0}
                   >
                     <ReceiptList receipts={r.receipts} month={r.month} bankMonth={view.months.includes(r.month)} />
                   </Expandable>
                 ))}
               </div>
               {rows.some((r) => r.bank != null && r.month < JOANA_FROM) && (
-                <p className={`mt-2 px-1 text-xs ${faint}`}>Antes de novembro a Joana ainda não passava tudo para a conta — não é dívida.</p>
+                <p className={`mt-2 text-xs ${faint}`}>Antes de novembro a Joana ainda não passava tudo para a conta, por isso não é dívida.</p>
               )}
             </Section>
           )}
 
           <Section title={`${cap(monthName(current))} até hoje`}>
-            <div className="card px-4 py-1">
+            <div className={LIST}>
               <Expandable
                 head={
                   <div className="flex items-baseline justify-between gap-3">
@@ -154,20 +175,22 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                     {plural(now.count, "pagamento", "pagamentos")}
                     {now.bank != null && (
                       <>
-                        {" · chegou à conta "}
-                        <Eur cents={now.bank} />
+                        , chegou <Eur cents={now.bank} /> à conta
                         <GapNote gap={waivers ? now.gap : null} duet={now.cents} />
                       </>
                     )}
                   </>
                 }
-                open={now.count > 0}
+                canOpen={now.count > 0}
               >
                 <ReceiptList receipts={now.receipts} month={current} bankMonth={view.months.includes(current)} />
               </Expandable>
-              <div className="border-t border-areia/60 dark:border-white/5 py-2.5 text-sm">
+              <div className="py-3 text-sm">
                 {!events ? (
-                  <p className={faint}>A ver os eventos…</p>
+                  <div className="skeleton-wait flex justify-between gap-6" role="status" aria-label="A ver os eventos">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="h-4 w-16" />
+                  </div>
                 ) : events.error ? (
                   <p className={NEG}>Não consegui ver os eventos: {events.error}</p>
                 ) : (
@@ -175,7 +198,7 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                     <span className="min-w-0">
                       Ainda por receber na Duet
                       <span className={`block text-xs ${faint}`}>
-                        {now.pending > 0 ? plural(now.pending, "evento deste mês", "eventos deste mês") : "Nada por receber dos eventos deste mês"}
+                        {now.pending > 0 ? plural(now.pending, "evento deste mês", "eventos deste mês") : "Nada por receber dos eventos deste mês."}
                       </span>
                     </span>
                     <Eur cents={now.toReceive} className="shrink-0 font-medium" />
@@ -189,15 +212,17 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
 
           {projects.length > 0 && (
             <Section title="Por projeto">
-              <div className="card px-4 py-3 space-y-3">
+              <div className="space-y-3">
                 {projects.map((p) => (
                   <div key={p.project}>
                     <div className="flex items-baseline justify-between gap-3 text-sm">
                       <span className="min-w-0 truncate">
-                        {p.project} <span className={`text-xs ${faint}`}>· {plural(p.count, "pagamento", "pagamentos")}</span>
+                        {p.project}
+                        <span className={`ml-2 text-xs ${faint}`}>{plural(p.count, "pagamento", "pagamentos")}</span>
                       </span>
                       <span className="shrink-0">
-                        <Eur cents={p.cents} className="font-medium" /> <span className={`text-xs ${faint}`}>{pct(p.share)}</span>
+                        <Eur cents={p.cents} className="font-medium" />
+                        <span className={`ml-1.5 text-xs ${faint}`}>{pct(p.share)}</span>
                       </span>
                     </div>
                     <div className="mt-1">
@@ -219,10 +244,12 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
               {odd.length === 1 ? "Há 1 entrada" : `Há ${odd.length} entradas`} com o nome da Joana que não {odd.length === 1 ? "conta" : "contam"} como dela:
             </p>
             {odd.map((t) => (
-              <Link key={t.id} to={`/movimentos?mes=${t.booking_date.slice(0, 7)}&vista=entradas`} className="flex items-baseline justify-between gap-3 text-xs active:opacity-60">
-                <span className="min-w-0 truncate">
-                  {dayMonth(t.booking_date)} · {t.description_raw}
-                </span>
+              <Link
+                key={t.id}
+                to={`/movimentos?mes=${t.booking_date.slice(0, 7)}&vista=entradas`}
+                className="press-row flex min-h-10 items-center justify-between gap-3 text-xs"
+              >
+                <Dated date={t.booking_date}>{t.description_raw}</Dated>
                 <Eur cents={t.amount_cents} className="shrink-0" />
               </Link>
             ))}
@@ -230,15 +257,15 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
           </div>
         )}
         {transfers.length === 0 ? (
-          <p className={`card p-4 text-sm ${muted}`}>Ainda não há movimentos do banco.</p>
+          <p className={`text-sm ${muted}`}>Ainda não há movimentos do banco.</p>
         ) : (
-          <div className="card px-4 py-1 divide-y divide-areia/60 dark:divide-white/5">
+          <div className={LIST}>
             {transfers.map((m) => (
-              <div key={m.month} className="py-2.5 text-sm">
+              <div key={m.month} className="py-3 text-sm">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0 truncate font-medium">
                     {monthTitle(m.month)}
-                    {m.month === current && <span className={`text-xs font-normal ${faint}`}> · até hoje</span>}
+                    {m.month === current && <span className={`ml-2 text-xs font-normal ${faint}`}>até hoje</span>}
                   </span>
                   <Eur cents={m.cents} className="shrink-0 font-medium" />
                 </div>
@@ -249,15 +276,13 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
                     <ul className="mt-1 space-y-0.5 text-xs">
                       {m.transfers.map((t) => (
                         <li key={t.id} className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate">
-                            <span className={`tnum ${faint}`}>{dayMonth(t.date)}</span> · {t.title}
-                          </span>
+                          <Dated date={t.date}>{t.title}</Dated>
                           <Eur cents={t.cents} className="shrink-0" />
                         </li>
                       ))}
                     </ul>
-                    <Link to={`/movimentos?mes=${m.month}&vista=entradas&linha=joana`} className={`mt-1 inline-block text-xs ${LINK}`}>
-                      Ver em Movimentos →
+                    <Link to={`/movimentos?mes=${m.month}&vista=entradas&linha=joana`} className={`inline-flex min-h-10 items-center text-xs ${LINK}`}>
+                      Ver em Movimentos
                     </Link>
                   </>
                 )}
@@ -270,34 +295,37 @@ export function JoanaHistory({ data, view }: { data: EngineData; view: MonthsVie
   );
 }
 
+/** The one big number: her average month on Duet, the one the plan counts on. */
 function Summary({ stats }: { stats: ReturnType<typeof joanaStats> }) {
   const n = stats.months.length;
   if (stats.average == null) {
-    return <p className={`card p-4 text-sm ${muted}`}>Nada recebido na Duet nos últimos 12 meses completos.</p>;
+    return <p className={`text-sm ${muted}`}>Nada recebido na Duet nos últimos 12 meses completos.</p>;
   }
+  const range = rangeLabel(stats.months);
   return (
-    <div className="card p-4 space-y-3">
-      <div>
-        <p className={`text-xs ${faint}`}>Média · {plural(n, "mês completo", "meses completos")}</p>
-        <p className="font-display text-3xl">
+    <section>
+      {/* It arrives after the Duet skeleton: uncovered once. */}
+      <div className="reveal">
+        <p className="font-display text-6xl leading-none tnum">
           <Eur cents={stats.average} />
-          <span className={`text-base ${muted}`}>/mês</span>
+          <span className={`ml-1 text-2xl ${muted}`}>/mês</span>
         </p>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
-        <Fig label="Mediana" value={<Eur cents={stats.median ?? 0} />} />
-        <Fig label={`Total dos ${plural(n, "mês", "meses")}`} value={<Eur cents={stats.total} />} />
-        {n > 1 && stats.best && <Fig label="Melhor mês" value={<Eur cents={stats.best.cents} />} sub={monthName(stats.best.month)} />}
-        {n > 1 && stats.weakest && <Fig label="Mais fraco" value={<Eur cents={stats.weakest.cents} />} sub={monthName(stats.weakest.month)} />}
-      </dl>
-      <p className={`text-xs ${faint}`}>
-        {cap(rangeLabel(stats.months))}. É a média com que o{" "}
+      <p className="mt-3">
+        É o que a Joana recebe em média por mês na Duet, {n === 1 ? `em ${range}` : `nos ${n} meses completos ${range}`}. O{" "}
         <Link to="/plano#joana" className={LINK}>
           Plano
         </Link>{" "}
-        conta.
+        conta com esta média.
       </p>
-    </div>
+      <p className={`mt-1 text-sm ${muted}`}>Desde novembro, a Joana põe na conta tudo o que recebe na Duet.</p>
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+        <Fig label="Mediana" value={<Eur cents={stats.median ?? 0} />} />
+        <Fig label={`Total dos ${plural(n, "mês", "meses")}`} value={<Eur cents={stats.total} />} />
+        {n > 1 && stats.best && <Fig label="Melhor mês" value={<Eur cents={stats.best.cents} />} sub={`em ${monthName(stats.best.month)}`} />}
+        {n > 1 && stats.weakest && <Fig label="Mais fraco" value={<Eur cents={stats.weakest.cents} />} sub={`em ${monthName(stats.weakest.month)}`} />}
+      </dl>
+    </section>
   );
 }
 
@@ -307,45 +335,51 @@ function Fig({ label, value, sub }: { label: string; value: ReactNode; sub?: str
       <dt className={`text-xs ${faint}`}>{label}</dt>
       <dd className="font-medium">
         {value}
-        {sub && <span className={`text-xs font-normal ${muted}`}> · {sub}</span>}
+        {sub && <span className={`ml-1.5 text-xs font-normal ${muted}`}>{sub}</span>}
       </dd>
     </div>
   );
 }
 
-/** "· faltam 300 €" / "· o resto não é dívida" / "✓" — only from November (gap set). */
+/** ", faltam 300 €" / ", o resto não é dívida" / "✓", only from November (gap set). */
 function GapNote({ gap, duet }: { gap: JoanaGap | null; duet: number }) {
   if (!gap) return null;
   if (gap.missing > 0) {
     return (
-      <span className={NEG}>
-        {" · faltam "}
-        <Eur cents={gap.missing} />
-      </span>
+      <>
+        ,{" "}
+        <span className={NEG}>
+          faltam <Eur cents={gap.missing} />
+        </span>
+      </>
     );
   }
-  if (gap.waived > 0) return <span> · o resto não é dívida</span>;
+  if (gap.waived > 0) return <span>, o resto não é dívida</span>;
   return duet > 0 ? <span className={POS}> ✓</span> : null;
 }
 
-/** A row that opens to its details (tap anywhere on it). */
-function Expandable({ head, sub, open: canOpen, children }: { head: ReactNode; sub: ReactNode; open: boolean; children: ReactNode }) {
+/** A row that opens to its details in place, right under it (tap anywhere on it). */
+function Expandable({ head, sub, canOpen, children }: { head: ReactNode; sub: ReactNode; canOpen: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="py-2.5">
+    <div className="py-3">
       <button
-        className="block w-full text-left active:opacity-60 disabled:active:opacity-100"
+        className={`flex w-full items-start gap-2 text-left ${canOpen ? "press-row" : ""}`}
         onClick={() => setOpen((o) => !o)}
         disabled={!canOpen}
         aria-expanded={canOpen ? open : undefined}
       >
-        {head}
-        <p className={`mt-1 text-xs ${faint}`}>
-          {sub}
-          {canOpen && <span> {open ? "▾" : "▸"}</span>}
-        </p>
+        <span className="min-w-0 flex-1">
+          {head}
+          <span className={`mt-1 block text-xs ${faint}`}>{sub}</span>
+        </span>
+        {canOpen ? (
+          <Chevron open={open} className="mt-1 w-4 h-4 text-tinta/40 dark:text-creme/40" />
+        ) : (
+          <span className="w-4 shrink-0" aria-hidden />
+        )}
       </button>
-      {canOpen && open && children}
+      {canOpen && <Expand open={open}>{children}</Expand>}
     </div>
   );
 }
@@ -356,17 +390,17 @@ function ReceiptList({ receipts, month, bankMonth }: { receipts: Receipt[]; mont
       <ul className="space-y-1">
         {receipts.map((x, i) => (
           <li key={`${x.date}-${i}`} className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate">
-              <span className={`tnum ${faint}`}>{dayMonth(x.date)}</span> · {x.title}
-              {x.project && <span className={faint}> · {x.project}</span>}
-            </span>
+            <Dated date={x.date}>
+              {x.title}
+              {x.project && <span className={`block truncate ${faint}`}>{x.project}</span>}
+            </Dated>
             <Eur cents={x.amount_cents} className="shrink-0" />
           </li>
         ))}
       </ul>
       {bankMonth && (
-        <Link to={`/meses/${month}`} className={`inline-block pt-0.5 ${LINK}`}>
-          Ver {monthName(month)} em Meses →
+        <Link to={`/meses/${month}`} className={`inline-flex min-h-10 items-center ${LINK}`}>
+          Ver {monthName(month)} em Meses
         </Link>
       )}
     </div>
@@ -377,14 +411,14 @@ function Booked({ booked, average }: { booked: ReturnType<typeof bookedMonths>; 
   const max = Math.max(average ?? 0, ...booked.map((b) => b.cents));
   return (
     <Section title="Próximos meses">
-      <div className="card px-4 py-3 space-y-3">
+      <div className="space-y-3">
         <p className={`text-xs ${faint}`}>Já marcado na Duet (o valor dos eventos).</p>
         {booked.map((b) => (
           <div key={b.month}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="min-w-0 truncate">
                 {cap(monthName(b.month))}
-                <span className={`text-xs ${faint}`}> · {b.count === 0 ? "nada marcado" : plural(b.count, "evento", "eventos")}</span>
+                <span className={`ml-2 text-xs ${faint}`}>{b.count === 0 ? "nada marcado" : plural(b.count, "evento", "eventos")}</span>
               </span>
               <Eur cents={b.cents} className="shrink-0 font-medium" />
             </div>
