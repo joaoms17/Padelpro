@@ -90,7 +90,7 @@ export function Segmented<T extends string>({
   }, [value, scroll]);
   return (
     <div
-      className={scroll ? "-mx-4 px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "inline-flex"}
+      className={scroll ? "-mx-4 px-4 overflow-x-auto [scroll-padding-inline:1rem] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "inline-flex"}
     >
       <div
         ref={wrap}
