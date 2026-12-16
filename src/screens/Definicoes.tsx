@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useHousehold } from "@/data/household";
-import { daysUntil } from "@/data/bank";
+import { comArtigo, sinceLabel } from "@/lib/esteMes";
+import { todayLisbon } from "@/lib/month";
 import { PageHeader } from "@/components/ui";
 import { Fold, Section, Segmented, Skeleton } from "@/components/kit";
 import { Expand, Swap } from "@/components/motion";
@@ -78,19 +79,92 @@ function Item({
   return <div className={cls}>{inner}</div>;
 }
 
-/** "há 3 h" / "há 2 dias". */
-function ago(iso: string | null): string {
-  if (!iso) return "nunca";
-  const h = Math.round((Date.now() - Date.parse(iso)) / 3600000);
-  if (h < 1) return "há pouco";
-  if (h < 36) return `há ${h} h`;
-  return `há ${Math.round(h / 24)} dias`;
-}
-
 type BankRow = { last_sync_at: string | null; valid_until: string | null; status: string };
 
+/**
+ * The bank connection in words, the same on Definições and Ligação ao banco
+ * (and in the words Este mês uses): "Santander ligado", "Banco atualizado há
+ * 4 h.", "A ligação vale até 20 de maio." `detail` adds the exact time of the
+ * last update and the days left, for the bank screen itself.
+ */
+export function bankWords(
+  bank: BankRow | null,
+  detail?: { syncedAt: string },
+): {
+  headline: string;
+  bad: boolean;
+  lines: { text: string; tone?: "warn" | "bad" }[];
+  active: boolean;
+  soon: boolean;
+} {
+  if (!bank)
+    return {
+      headline: "Banco por ligar",
+      bad: false,
+      active: false,
+      soon: false,
+      lines: [{ text: "Liga o Santander para os movimentos e o saldo entrarem sozinhos." }],
+    };
+  const now = Date.now();
+  const end = bank.valid_until ? Date.parse(bank.valid_until) : NaN;
+  // Calendar days in Lisbon, as Este mês counts them: on its last day it "acaba hoje".
+  const days = Number.isFinite(end)
+    ? Math.round((Date.parse(todayLisbon(new Date(end))) - Date.parse(todayLisbon(new Date(now)))) / 86_400_000)
+    : null;
+  const expired = Number.isFinite(end) && end <= now;
+  const soon = !expired && days != null && days <= 14;
+  const active = bank.status === "active" && !expired;
+  const until = bank.valid_until
+    ? new Date(bank.valid_until).toLocaleDateString("pt-PT", {
+        day: "numeric",
+        month: "long",
+        timeZone: "Europe/Lisbon",
+      })
+    : null;
+  const left = days === 0 ? "acaba hoje" : days === 1 ? "falta 1 dia" : `faltam ${days} dias`;
+
+  const synced = bank.last_sync_at
+    ? `Banco atualizado ${sinceLabel(bank.last_sync_at, now)}${detail ? ` (${detail.syncedAt})` : ""}.`
+    : "Banco ainda sem atualizar.";
+  const lines: { text: string; tone?: "warn" | "bad" }[] = [{ text: synced }];
+  if (until)
+    lines.push(
+      expired
+        ? { text: `Deixou de valer a ${until}. Renova para voltar a sincronizar.`, tone: "bad" }
+        : soon
+          ? { text: `A ligação vale até ${until}, ${left}. Renova quando puderes.`, tone: "warn" }
+          : { text: detail ? `A ligação vale até ${until}, ${left}.` : `A ligação vale até ${until}.` },
+    );
+  return {
+    headline: expired ? "A ligação ao banco expirou" : active ? "Santander ligado" : "Ligação ao banco inativa",
+    bad: expired,
+    lines,
+    active,
+    soon,
+  };
+}
+
+export const LINE_TONE = {
+  warn: "text-amber-800 dark:text-amber-300",
+  bad: "text-terracota",
+} as const;
+
 /** The state of the bank connection: the one thing that matters on this screen. */
-function BankState({ bank }: { bank: BankRow | null | undefined }) {
+function BankState({ bank, failed, onRetry }: { bank: BankRow | null | undefined; failed: boolean; onRetry: () => void }) {
+  if (failed) {
+    return (
+      <div className="py-4 space-y-1">
+        <p className="text-terracota">Não consegui ver o estado do banco.</p>
+        <button
+          type="button"
+          className="press -ml-3 inline-flex items-center min-h-10 px-3 rounded-full text-sm font-medium text-petroleo"
+          onClick={onRetry}
+        >
+          Tentar outra vez
+        </button>
+      </div>
+    );
+  }
   if (bank === undefined) {
     return (
       <div className="py-4 space-y-2.5 skeleton-wait" role="status" aria-label="A carregar">
@@ -99,46 +173,17 @@ function BankState({ bank }: { bank: BankRow | null | undefined }) {
       </div>
     );
   }
-  const days = daysUntil(bank?.valid_until ?? null);
-  const expired = days != null && days < 0;
-  const soon = days != null && days >= 0 && days <= 14;
-  const active = bank?.status === "active" && !expired;
-  const until = bank?.valid_until
-    ? new Date(bank.valid_until).toLocaleDateString("pt-PT", { day: "numeric", month: "long" })
-    : null;
-
-  const headline = !bank
-    ? "Banco por ligar"
-    : expired
-      ? "A ligação ao banco expirou"
-      : active
-        ? "Santander ligado"
-        : "Ligação ao banco inativa";
-  const tone = expired ? "text-terracota" : "";
-  const lines: { text: string; tone?: string }[] = !bank
-    ? [{ text: "Liga o Santander para os movimentos entrarem sozinhos." }]
-    : [
-        { text: `Atualizado ${ago(bank.last_sync_at)}.` },
-        ...(until
-          ? [
-              {
-                text: expired
-                  ? `Deixou de valer a ${until}. Renova para voltar a sincronizar.`
-                  : soon
-                    ? `A ligação vale até ${until}, faltam ${days} dias. Renova quando puderes.`
-                    : `A ligação vale até ${until}.`,
-                tone: expired ? "text-terracota" : soon ? "text-amber-800 dark:text-amber-300" : undefined,
-              },
-            ]
-          : []),
-      ];
+  const { headline, bad, lines } = bankWords(bank);
 
   return (
     <Link to="/ligar-banco" className="press-row flex items-center gap-3 py-4">
       <span className="min-w-0 flex-1">
-        <span className={`block text-2xl font-display leading-tight ${tone}`}>{headline}</span>
+        <span className={`block text-2xl font-display leading-tight ${bad ? "text-terracota" : ""}`}>{headline}</span>
         {lines.map((l) => (
-          <span key={l.text} className={`block text-[0.9375rem] mt-1 ${l.tone ?? "text-tinta/60 dark:text-creme/60"}`}>
+          <span
+            key={l.text}
+            className={`block text-[0.9375rem] mt-1 ${l.tone ? LINE_TONE[l.tone] : "text-tinta/60 dark:text-creme/60"}`}
+          >
             {l.text}
           </span>
         ))}
@@ -163,18 +208,30 @@ export function Definicoes() {
   const [importing, setImporting] = useState(false);
   // undefined while loading, null when there is no connection.
   const [bank, setBank] = useState<BankRow | null | undefined>(undefined);
+  // A failed load must not read as "Banco por ligar".
+  const [bankFailed, setBankFailed] = useState(false);
 
-  useEffect(() => {
+  const loadBank = useCallback(() => {
     if (!householdId) return;
+    setBankFailed(false);
+    setBank(undefined);
     supabase
       .from("bank_connections")
       .select("last_sync_at, valid_until, status")
       .eq("household_id", householdId)
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          setBankFailed(true);
+          return;
+        }
         const rows = (data ?? []) as BankRow[];
         setBank(rows.find((r) => r.status === "active") ?? rows[0] ?? null);
       });
   }, [householdId]);
+
+  useEffect(() => {
+    loadBank();
+  }, [loadBank]);
 
   function chooseTheme(t: Theme) {
     setTheme(t);
@@ -193,10 +250,10 @@ export function Definicoes() {
 
   return (
     <div className="space-y-7">
-      <PageHeader title="Definições" subtitle={member ? `Sessão de ${member.display_name}` : undefined} />
+      <PageHeader title="Definições" subtitle={member ? `Sessão d${comArtigo(member.display_name)}` : undefined} />
 
       <div className="border-y border-areia/70 dark:border-white/10 -mt-2">
-        <BankState bank={bank} />
+        <BankState bank={bank} failed={bankFailed} onRetry={loadBank} />
       </div>
 
       <Section title="Categorias e avisos">

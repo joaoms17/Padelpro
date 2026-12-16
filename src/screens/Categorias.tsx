@@ -359,7 +359,7 @@ function EditCategory({
           <p className="text-xs text-tinta/60 dark:text-creme/50 mt-1.5">
             {locked
               ? "A app usa esta categoria nos cálculos, por isso fica neste separador."
-              : "O separador conta para as métricas: entradas, contas fixas, dia a dia, etc."}
+              : "O separador decide onde a categoria conta em Este mês, Meses e Plano (entradas, contas fixas, dia a dia…)."}
           </p>
         </div>
         <button
