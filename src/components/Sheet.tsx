@@ -27,7 +27,7 @@ export function Sheet({
   if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center">
+    <div className="fixed inset-0 !m-0 z-40 flex items-end sm:items-center justify-center">
       <div
         className={`absolute inset-0 bg-tinta/40 backdrop-blur-sm ${closing ? "fade-out" : "fade-in"}`}
         onClick={onClose}
