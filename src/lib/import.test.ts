@@ -38,6 +38,18 @@ describe("detectTable", () => {
     expect(det!.mapping.dateCol).toBe(0);
     expect(det!.mapping.descCol).toBe(1);
   });
+
+  it("takes Montante for the amount, not the Data valor date", () => {
+    const rows = parseDelimited(
+      "Data Operação;Data valor;Descrição;Montante;Saldo\n01/12/2026;01/12/2026;Café;-12,30;100,00",
+    );
+    const det = detectTable(rows);
+    expect(det).not.toBeNull();
+    expect(det!.mapping.amountMode).toBe("single");
+    expect(det!.mapping.dateCol).toBe(0);
+    expect(det!.mapping.descCol).toBe(2);
+    expect(det!.mapping.amountCol).toBe(3);
+  });
 });
 
 describe("parseDateToISO", () => {
