@@ -144,6 +144,8 @@ export function semSaiuBySource(
 
 export interface IncomeGroup {
   kind: IncomeKind;
+  /** Its line in the month's breakdown (Movimentos filters by it: `linha=`). */
+  line: IncomeKey;
   label: string;
   /** The earliest usual day among its incomes. */
   day: number;
@@ -183,6 +185,7 @@ export function incomeProgress(incomes: EngineIncome[], b: Pick<MonthBreakdown, 
     const done = arrived >= expected * 0.95 || ((line?.count ?? 0) >= parts && arrived >= expected * 0.7);
     groups.push({
       kind,
+      line: KIND_LINE[kind],
       label: kind === "outra" ? (list.length === 1 ? list[0].label : "Outras entradas") : KIND_LABEL[kind],
       day: Math.min(...list.map((i) => i.day)),
       expected,

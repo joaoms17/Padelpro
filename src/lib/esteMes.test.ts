@@ -139,6 +139,8 @@ describe("incomeProgress", () => {
     expect(p.expected).toBe(195157 + 54160 + 120000);
     expect(p.arrived).toBe(174160);
     expect(p.missing.map((g) => [g.label, g.day])).toEqual([["Ordenado", 23]]);
+    // Each row opens its own movements in Movimentos (linha=…).
+    expect(p.groups.map((g) => g.line)).toEqual(["ordenado", "representacao", "renda"]);
   });
   it("a salary a little lower than usual has arrived; one of two transfers is half", () => {
     const b = monthBreakdown([t("2026-10-22", 185000, "Ordenado de Ntt Data Portugal", "ord"), t("2026-10-09", 54160, "TRF DESPESAS JOAO")], ctx, "2026-10");
@@ -149,7 +151,7 @@ describe("incomeProgress", () => {
   it("only incomes due this month count; an 'outra' income keeps its own name", () => {
     const every2 = { ...inc("i9", "Bónus anual", 50000, "bonus", "outra", 15), every_months: 2, anchor_month: "2026-09-01" };
     expect(incomeProgress([every2], real).groups).toEqual([]);
-    expect(incomeProgress([{ ...every2, anchor_month: "2026-10-01" }], real).groups[0]).toMatchObject({ label: "Bónus anual", pending: 50000 });
+    expect(incomeProgress([{ ...every2, anchor_month: "2026-10-01" }], real).groups[0]).toMatchObject({ label: "Bónus anual", line: "outras", pending: 50000 });
   });
 });
 
