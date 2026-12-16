@@ -121,9 +121,16 @@ export function Swap({
 }) {
   const last = useRef<{ id: unknown; node: ReactNode }>({ id, node: children });
   const [prev, setPrev] = useState<{ id: unknown; node: ReactNode } | null>(null);
+  const shownAt = useRef(0);
   useLayoutEffect(() => {
     if (last.current.id === id) return;
-    setPrev(last.current);
+    // A state that was on screen for only a moment (a save that came back at
+    // once) has barely faded in; fading it out from full would flash it.
+    // Keep the older state fading out instead, from where it already is.
+    const brief = performance.now() - shownAt.current < 150;
+    const leaving = last.current;
+    setPrev((p) => (p && brief ? p : leaving));
+    shownAt.current = performance.now();
     const t = setTimeout(() => setPrev(null), 300);
     return () => clearTimeout(t);
   }, [id]);
