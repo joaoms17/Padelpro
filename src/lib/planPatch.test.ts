@@ -114,9 +114,9 @@ describe("changes not applied yet", () => {
   it("a mesada, the transition and the day changed after it was put in place", () => {
     const edited = { ...plan, mesadas: { mj: 70000, ma: 60000 }, transition: { mj: 40000, ma: 0 }, mesada_day: 5 };
     expect(unappliedChanges(edited, applied, overrides, "2026-10")).toEqual([
-      `Mesada do João em novembro (transição): ${formatEuros(50000)} → ${formatEuros(40000)}`,
-      `Mesada do João: ${formatEuros(60000)} → ${formatEuros(70000)}`,
-      "Dia da transferência: dia 1 → dia 5",
+      `Mesada do João em novembro (transição): de ${formatEuros(50000)} para ${formatEuros(40000)}`,
+      `Mesada do João: de ${formatEuros(60000)} para ${formatEuros(70000)}`,
+      "Dia da transferência: do dia 1 para o dia 5",
     ]);
   });
 
@@ -127,6 +127,6 @@ describe("changes not applied yet", () => {
 
   it("after the start, this month's mesada (its own value, if it has one)", () => {
     const pinned = [...overrides, { member_id: "ma", month: "2027-01-01", amount_cents: 55000 }];
-    expect(unappliedChanges(plan, applied, pinned, "2027-01")).toEqual([`Mesada da Joana: ${formatEuros(55000)} → ${formatEuros(60000)}`]);
+    expect(unappliedChanges(plan, applied, pinned, "2027-01")).toEqual([`Mesada da Joana: de ${formatEuros(55000)} para ${formatEuros(60000)}`]);
   });
 });
