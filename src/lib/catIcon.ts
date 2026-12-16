@@ -27,9 +27,9 @@ const plain = (s: string) =>
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "");
 
-/** The category's own icon when it has one; otherwise one guessed from its name. */
+/** The category's own icon when it has one; otherwise one guessed from its name ("" when none fits). */
 export function catIcon(name: string, icon?: string | null): string {
   if (icon && icon.trim()) return icon.trim();
   const p = plain(name);
-  return ICONS.find(([re]) => re.test(p))?.[1] ?? "•";
+  return ICONS.find(([re]) => re.test(p))?.[1] ?? "";
 }

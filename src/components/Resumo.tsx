@@ -1,10 +1,12 @@
-// The first look of Este mês: the account's balance now and over the last
-// months, what the two of you took, and (quietly) whether Joana's Duet money
-// is all in the account.
+// The first look of Este mês: the account's balance (the one big number) with
+// the end of the last months as bars, then, smaller, what the two of you took
+// and whether what each of you brings in is already in the account.
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Bar, Eur } from "@/components/kit";
+import { Eur } from "@/components/kit";
+import { EASE, Reveal } from "@/components/motion";
 import { compactEuros, type JoanaGap } from "@/lib/meses";
+import { comArtigo } from "@/lib/esteMes";
 import { VOCES_MARK, balanceChange, type BalancePoint, type OwedStatus, type VocesPoint } from "@/lib/resumo";
 import { formatEuros } from "@/lib/format";
 
@@ -12,41 +14,97 @@ const muted = "text-tinta/60 dark:text-creme/60";
 const faint = "text-tinta/50 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
+const AMBER = "text-amber-700 dark:text-amber-300";
 
-export function SaldoCard({ balance, series, prevLabel }: { balance: number | null; series: BalancePoint[]; prevLabel: string | null }) {
+/**
+ * A thin bar against a limit. It stays grey while all is well and only takes
+ * a colour when it needs attention (amber: close, orange: over). `tick` (0–1)
+ * marks where the month is.
+ */
+export function Meter({ value, max, tick, level = "ok" }: { value: number; max: number; tick?: number; level?: "ok" | "warn" | "over" }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  const color = level === "over" ? "bg-terracota" : level === "warn" ? "bg-amber-500" : "bg-tinta/30 dark:bg-creme/35";
+  return (
+    <div className="relative h-1.5 rounded-full bg-areia/60 dark:bg-white/10 overflow-hidden">
+      <div
+        className={`h-full rounded-full ${color} transition-[width,background-color] duration-300 motion-reduce:transition-none`}
+        style={{ width: `${pct}%`, transitionTimingFunction: EASE }}
+      />
+      {tick != null && <div className="absolute top-0 h-full w-0.5 bg-tinta/70 dark:bg-creme/70" style={{ left: `${Math.min(100, tick * 100)}%` }} />}
+    </div>
+  );
+}
+
+/**
+ * The account's balance, big, with one sentence on how it moved since the
+ * end of last month and the end of the months before as bars.
+ */
+export function Saldo({
+  balance,
+  series,
+  prevLabel,
+  note,
+  children,
+}: {
+  balance: number | null;
+  series: BalancePoint[];
+  prevLabel: string | null;
+  /** Right under the sentence: how fresh the bank data is. */
+  note?: ReactNode;
+  /** Under the bars: what waits to be done. */
+  children?: ReactNode;
+}) {
   if (balance == null) {
     return (
-      <section className="card p-5 text-sm">
+      <section>
         <p className={muted}>
-          Ainda sem saldo do banco.{" "}
-          <Link to="/ligar-banco" className="font-medium text-petroleo dark:text-petroleo">
-            Ligar o banco →
+          Ainda não há saldo do banco.{" "}
+          <Link to="/ligar-banco" className="font-semibold text-petroleo dark:text-petroleo">
+            Ligar o banco
           </Link>
         </p>
+        {note && <div className="mt-1">{note}</div>}
+        {children && <div className="mt-1">{children}</div>}
       </section>
     );
   }
   const change = balanceChange(series);
   const max = Math.max(1, ...series.map((p) => Math.abs(p.cents)));
   return (
-    <section className="card p-5">
-      <p className={`text-sm ${muted}`}>Saldo da conta</p>
-      <p className={`text-5xl font-display tnum leading-tight ${balance < 0 ? NEG : ""}`}>
-        <Eur cents={balance} />
-      </p>
-      {change != null && prevLabel && (
-        <p className={`mt-1 text-sm ${change < 0 ? NEG : POS}`}>
-          {change < 0 ? "▼" : "▲"} <Eur cents={Math.abs(change)} /> <span className={muted}>desde o fim de {prevLabel}</span>
+    <section aria-label="Saldo da conta">
+      <Reveal>
+        <p className={`text-[4.25rem] leading-none font-display tnum ${balance < 0 ? NEG : ""}`}>
+          <Eur cents={balance} />
         </p>
-      )}
+      </Reveal>
+      <p className={`mt-2 ${muted}`}>
+        Saldo da conta hoje
+        {change != null && prevLabel ? (
+          change === 0 ? (
+            <>, igual ao do fim de {prevLabel}</>
+          ) : (
+            <>
+              ,{" "}
+              <span className={`font-medium ${change < 0 ? NEG : POS}`}>
+                {change < 0 ? "menos" : "mais"} <Eur cents={Math.abs(change)} />
+              </span>{" "}
+              do que no fim de {prevLabel}
+            </>
+          )
+        ) : null}
+        .
+      </p>
+      {note && <div className="mt-1">{note}</div>}
       {series.length > 1 && (
-        <Link to="/meses/comparar" className="mt-5 flex items-end gap-2 active:opacity-60" aria-label="Saldo no fim de cada mês">
+        <Link to="/meses/comparar" className="press-row mt-5 flex items-end gap-2" aria-label="Saldo no fim de cada mês">
           {series.map((p) => (
             <div key={p.month} className="min-w-0 flex-1 text-center">
               <div className={`text-[11px] tnum truncate ${p.current ? "font-semibold" : faint}`}>{compactEuros(p.cents)}</div>
-              <div className="mt-1 h-20 flex items-end">
+              <div className="mt-1 h-14 flex items-end">
                 <div
-                  className={`w-full rounded-t-lg ${p.cents < 0 ? "bg-terracota" : p.current ? "bg-petroleo" : "bg-petroleo/30 dark:bg-petroleo/25"}`}
+                  className={`w-full rounded-t-md ${
+                    p.cents < 0 ? "bg-terracota" : p.current ? "bg-tinta/75 dark:bg-creme/75" : "bg-tinta/15 dark:bg-creme/15"
+                  }`}
                   style={{ height: `${Math.max(4, (Math.abs(p.cents) / max) * 100)}%` }}
                 />
               </div>
@@ -55,57 +113,51 @@ export function SaldoCard({ balance, series, prevLabel }: { balance: number | nu
           ))}
         </Link>
       )}
+      {children && <div className="mt-2">{children}</div>}
     </section>
   );
 }
 
 /** What the two of you took this month against the 1 000 € mark, and the months before. */
-export function VocesCard({ series, month }: { series: VocesPoint[]; month: string }) {
+export function Voces({ series, month }: { series: VocesPoint[]; month: string }) {
   const now = series[series.length - 1];
   if (!now) return null;
   const before = series.slice(0, -1).reverse();
   return (
-    <Link to={`/meses/${month}`} className={`card p-4 block active:opacity-60 ${now.over ? "border-terracota/40 bg-terracota/5" : ""}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm font-medium">Tirámos os dois</span>
-        <span className={`text-xs ${now.over ? NEG : POS}`}>{now.over ? `${formatEuros(VOCES_MARK)} ou mais` : `abaixo de ${formatEuros(VOCES_MARK)}`}</span>
-      </div>
-      <div className="mt-1 flex items-baseline justify-between gap-3">
-        <span className={`text-3xl font-display tnum ${now.over ? NEG : ""}`}>
-          <Eur cents={now.cents} />
-        </span>
-        <span className={`text-xs tnum ${faint}`}>este mês</span>
-      </div>
-      <div className="mt-2">
-        <Bar value={now.cents} max={VOCES_MARK} level={now.over ? "over" : "ok"} />
-      </div>
+    <Link to={`/meses/${month}`} className="press-row block">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="font-medium">Tirámos os dois</span>
+        <Eur cents={now.cents} className={`shrink-0 text-2xl font-display ${now.over ? NEG : ""}`} />
+      </span>
+      <span className="mt-1.5 block">
+        <Meter value={now.cents} max={VOCES_MARK} level={now.over ? "over" : "ok"} />
+      </span>
+      <span className={`mt-1.5 block text-sm ${now.over ? NEG : muted}`}>
+        {now.over ? `Este mês já chegámos aos ${formatEuros(VOCES_MARK)}.` : `Este mês estamos abaixo dos ${formatEuros(VOCES_MARK)}.`}
+      </span>
       {before.length > 0 && (
-        <div className="mt-3 flex gap-2">
+        <span className={`mt-1 flex flex-wrap gap-x-4 text-xs ${faint}`}>
           {before.map((p) => (
-            <span key={p.month} className={`flex-1 rounded-xl px-2 py-1.5 text-center text-xs ${p.over ? "bg-terracota/10" : "bg-tinta/5 dark:bg-white/10"}`}>
-              <span className={`block ${faint}`}>{p.label}</span>
-              <span className={`block tnum font-medium ${p.over ? NEG : ""}`}>{formatEuros(p.cents)}</span>
+            <span key={p.month} className={p.over ? NEG : ""}>
+              {p.label} <span className="tnum">{formatEuros(p.cents)}</span>
             </span>
           ))}
-        </div>
+        </span>
       )}
     </Link>
   );
 }
 
-const DOT = { ok: "bg-petroleo dark:bg-petroleo", wait: "bg-tinta/20 dark:bg-creme/30", late: "bg-amber-500" } as const;
-
-function Quiet({ to, tone, children }: { to: string; tone: keyof typeof DOT; children: ReactNode }) {
+function Quiet({ to, late, children }: { to: string; late: boolean; children: ReactNode }) {
   return (
-    <Link to={to} className={`flex items-center gap-2 text-xs ${faint} active:opacity-60`}>
-      <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${DOT[tone]}`} />
-      <span className="min-w-0 truncate">{children}</span>
+    <Link to={to} className={`press-row flex min-h-10 items-center text-sm ${late ? AMBER : faint}`}>
+      <span className="min-w-0">{children}</span>
     </Link>
   );
 }
 
 /**
- * Two quiet lines, one for each of you, asking the same thing: is what you
+ * Two quiet sentences, one for each of you, asking the same thing: is what you
  * bring in already in the account? Joana: what she received on Duet. João:
  * the salary and the despesas de representação.
  */
@@ -127,35 +179,35 @@ export function EmDia({
   joanaName: string;
 }) {
   if (!joao && !joana && !joanaLoading) return null;
+  const doJoao = `d${comArtigo(joaoName)}`;
+  const aJoana = comArtigo(joanaName);
   return (
-    <div className="flex flex-col items-center gap-1.5">
+    <div>
       {joao && (
-        <Quiet to={`/movimentos?mes=${month}&vista=entradas`} tone={joao.late > 0 ? "late" : joao.upcoming > 0 ? "wait" : "ok"}>
-          {joaoName} ·{" "}
+        <Quiet to={`/movimentos?mes=${month}&vista=entradas`} late={joao.late > 0}>
           {joao.late > 0 ? (
             <>
-              faltam <Eur cents={joao.late} /> do ordenado e despesas
+              Faltam <Eur cents={joao.late} className="font-medium" /> do ordenado e das despesas {doJoao}.
             </>
           ) : joao.upcoming > 0 ? (
             <>
-              ordenado e despesas: <Eur cents={joao.upcoming} /> por entrar (dia {joao.nextDay})
+              Ainda vão entrar <Eur cents={joao.upcoming} /> do ordenado e das despesas {doJoao}, no dia {joao.nextDay}.
             </>
           ) : (
-            "ordenado e despesas já estão na conta"
+            `O ordenado e as despesas ${doJoao} já estão na conta.`
           )}
         </Quiet>
       )}
       {(joana || joanaLoading) && (
-        <Quiet to="/meses/joana" tone={joana == null ? "wait" : joana.missing > 0 ? "late" : "ok"}>
-          {joanaName} ·{" "}
+        <Quiet to="/meses/joana" late={joana != null && joana.missing > 0}>
           {joana == null ? (
-            "a ver a Duet…"
+            `A ver a Duet d${aJoana}…`
           ) : joana.missing > 0 ? (
             <>
-              faltam <Eur cents={joana.missing} /> da Duet
+              Faltam <Eur cents={joana.missing} className="font-medium" /> do que {aJoana} recebeu na Duet.
             </>
           ) : (
-            "tudo da Duet já está na conta"
+            `Tudo o que ${aJoana} recebeu na Duet já está na conta.`
           )}
         </Quiet>
       )}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useHousehold } from "@/data/household";
 import { useEngineData, type EngineData } from "@/data/engine";
@@ -21,6 +21,7 @@ import {
   monthsLabel,
   prepSteps,
   reviewCount,
+  reviewSentence,
   semSaiuBySource,
   type IncomeProgress,
   type MesadaRow,
@@ -28,9 +29,10 @@ import {
   type StatusNote,
 } from "@/lib/esteMes";
 import { formatEuros, monthDay, monthName, monthTitle } from "@/lib/format";
-import { Bar, Eur, Loading, Pill, Ring, Section } from "@/components/kit";
+import { Eur, Loading, Ring, Row, Section } from "@/components/kit";
+import { Chevron, Expand, Swap, useFlip } from "@/components/motion";
 import { catIcon } from "@/lib/catIcon";
-import { EmDia, SaldoCard, VocesCard } from "@/components/Resumo";
+import { EmDia, Meter, Saldo, Voces } from "@/components/Resumo";
 import { balanceSeries, salaryStatus, vocesSeries } from "@/lib/resumo";
 import { ForecastCard } from "@/components/ForecastCard";
 
@@ -38,6 +40,10 @@ const muted = "text-tinta/60 dark:text-creme/60";
 const faint = "text-tinta/50 dark:text-creme/50";
 const POS = "text-petroleo dark:text-petroleo";
 const NEG = "text-terracota dark:text-terracota";
+const AMBER = "text-amber-700 dark:text-amber-300";
+const LINK = "font-semibold text-petroleo dark:text-petroleo";
+/** The hairline between the blocks of the page and between rows. */
+const LINE = "border-t border-areia/70 dark:border-white/10";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Este mês: preparing the plan until December, then controlling the month. */
@@ -81,22 +87,29 @@ function EsteMes({ data, view, error }: { data: EngineData; view: MonthsView; er
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <Header month={month} />
-        <StatusLine notes={bankNotes(data.lastSyncAt, data.consentUntil, Date.now())} review={reviewCount(data.txs, month)} />
-      </div>
+      <Header month={month} />
       {error && <p className="text-sm text-terracota dark:text-terracota">Não consegui atualizar: {error}</p>}
-      <SaldoCard balance={data.balanceCents} series={saldo} prevLabel={prev ? monthName(prev.month) : null} />
-      <div className="space-y-3">
-        <VocesCard series={vocesSeries(view.months, (m) => view.real.get(m)?.voces ?? 0, month)} month={month} />
-        <EmDia
-          month={month}
-          joana={month >= JOANA_FROM ? joanaNow : null}
-          joanaLoading={month >= JOANA_FROM && duet === null}
-          joao={salary}
-          joaoName={joaoName}
-          joanaName={joanaName}
-        />
+      {/* The one main thing: the account's balance. */}
+      <Saldo
+        balance={data.balanceCents}
+        series={saldo}
+        prevLabel={prev ? monthName(prev.month) : null}
+        note={<BankNotes notes={bankNotes(data.lastSyncAt, data.consentUntil, Date.now())} />}
+      >
+        <Waiting review={reviewCount(data.txs, month)} />
+      </Saldo>
+      <div className={`${LINE} pt-5`}>
+        <Voces series={vocesSeries(view.months, (m) => view.real.get(m)?.voces ?? 0, month)} month={month} />
+        <div className="mt-2">
+          <EmDia
+            month={month}
+            joana={month >= JOANA_FROM ? joanaNow : null}
+            joanaLoading={month >= JOANA_FROM && duet === null}
+            joao={salary}
+            joaoName={joaoName}
+            joanaName={joanaName}
+          />
+        </div>
       </div>
       {controlar ? (
         <Controlar data={data} real={real} sem={sem} control={control} lastClosed={lastClosed} duet={duet} waived={waivers?.[month] ?? 0} />
@@ -116,53 +129,89 @@ function Header({ month }: { month?: string }) {
   );
 }
 
+/** A block of the page: a hairline above, a title, then plain rows. */
+function Part({ id, title, right, children }: { id?: string; title: ReactNode; right?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={`${LINE} pt-5`}>
+      <Section id={id} title={title} right={right}>
+        {children}
+      </Section>
+    </div>
+  );
+}
+
 const TONE: Record<StatusNote["tone"], string> = {
   grey: faint,
-  amber: "text-amber-700 dark:text-amber-300",
-  red: "text-terracota dark:text-terracota",
+  amber: AMBER,
+  red: NEG,
 };
 
-function StatusLine({ notes, review }: { notes: StatusNote[]; review: ReviewCount }) {
-  const parts = [review.sem > 0 && `${review.sem} sem categoria`, review.validar > 0 && `${review.validar} por confirmar`].filter(Boolean);
+/** How fresh the bank data is (and the bank consent), as plain sentences. */
+function BankNotes({ notes }: { notes: StatusNote[] }) {
   return (
-    <div className="space-y-2 text-sm">
+    <>
       {notes.map((n) => (
-        <p key={n.text} className={TONE[n.tone]}>
-          {n.text}
+        <p key={n.text} className={`text-sm ${TONE[n.tone]}`}>
+          {n.text}.
           {n.action && (
             <>
-              {" — "}
-              <Link to={n.action.to} className="font-medium underline underline-offset-2">
+              {" "}
+              <Link to={n.action.to} className="press-row inline-block py-2 font-semibold underline underline-offset-2">
                 {n.action.label}
               </Link>
             </>
           )}
         </p>
       ))}
-      {parts.length > 0 && (
-        <Link
-          to={review.to}
-          className="inline-block rounded-full border border-terracota/40 bg-terracota/5 px-3 py-1 text-xs font-medium text-terracota dark:text-terracota active:opacity-60"
-        >
-          {parts.join(" · ")} →
-        </Link>
-      )}
-    </div>
+    </>
   );
 }
 
-/** "Setembro fechou: sobraram 1 234 €  Ver →" */
+/** What waits in Movimentos, as one sentence that takes you there. */
+function Waiting({ review }: { review: ReviewCount }) {
+  const text = reviewSentence(review);
+  if (!text) return null;
+  return (
+    <Link to={review.to} className={`press-row flex min-h-10 items-center text-sm font-medium ${NEG}`}>
+      {text}
+    </Link>
+  );
+}
+
+/** "Novembro fechou: sobraram 1 234 €" as a row that opens that month. */
 function ClosedLink({ b }: { b: MonthBreakdown }) {
   const s = b.sobrou;
   return (
-    <Link to={`/meses/${b.month}`} className="card p-4 flex items-center justify-between gap-3 active:opacity-60">
+    <Link to={`/meses/${b.month}`} className="press-row flex items-center justify-between gap-3 py-3.5 border-b border-areia/70 dark:border-white/10">
       <span className="min-w-0">
         {cap(monthName(b.month))} fechou: {s >= 0 ? "sobraram" : "faltaram"}{" "}
         <Eur cents={Math.abs(s)} className={`font-semibold ${s >= 0 ? POS : NEG}`} />
-        {b.status === "provisorio" && <span className={`text-xs ${faint}`}> · provisório</span>}
+        {b.status === "provisorio" && <span className={`text-xs ${faint}`}> (provisório)</span>}
       </span>
-      <span className="shrink-0 text-sm font-medium text-petroleo dark:text-petroleo">Ver →</span>
+      <span className={`shrink-0 text-sm ${LINK}`}>Ver o mês</span>
     </Link>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className="w-3.5 h-3.5">
+      <path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** A round tick: filled once done. The tick crossfades in when it turns done. */
+function Check({ done, on, off }: { done: boolean; on: string; off: string }) {
+  return (
+    <span
+      aria-label={done ? on : off}
+      className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-colors duration-300 motion-reduce:transition-none ${
+        done ? "bg-petroleo text-creme dark:text-tinta" : "border-2 border-tinta/20 dark:border-creme/25"
+      }`}
+    >
+      <Swap id={done}>{done ? <CheckIcon /> : <span className="block w-3.5 h-3.5" />}</Swap>
+    </span>
   );
 }
 
@@ -205,99 +254,93 @@ function Preparar({
   const avg = view.averages;
   const tick = control.day / daysInMonth(month);
   const people = real.pessoas.filter((p) => p.memberId);
+  const joanaIn = real.entradas.find((l) => l.key === "joana")?.cents ?? 0;
 
   return (
     <>
-      <section className="card p-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-xl font-display min-w-0">
-            {month < plan.start_month ? `Para decidir até ${monthDay(plan.start_month, "first")}` : "Para o plano funcionar"}
-          </h2>
+      <Part
+        title={month < plan.start_month ? `Para decidir até ${monthDay(plan.start_month, "first")}` : "Para o plano funcionar"}
+        right={
           <span className={`shrink-0 text-sm tnum ${muted}`}>
             {done} de {steps.length}
           </span>
-        </div>
-        <ul className="mt-2 divide-y divide-areia/60 dark:divide-white/10">
+        }
+      >
+        <ul className="divide-y divide-areia/70 dark:divide-white/10">
           {steps.map((s) => (
             <li key={s.key}>
-              <Link to={s.to} className="flex items-center gap-3 py-2.5 active:opacity-60">
-                <span
-                  aria-label={s.done ? "feito" : "por fazer"}
-                  className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs ${
-                    s.done ? "bg-petroleo text-creme dark:text-tinta" : "border-2 border-tinta/20 dark:border-creme/25"
-                  }`}
-                >
-                  {s.done ? "✓" : ""}
-                </span>
+              <Link to={s.to} className="press-row flex items-center gap-3 py-2.5">
+                <Check done={s.done} on="feito" off="por fazer" />
                 <span className="min-w-0 flex-1">
                   <span className={`block truncate ${s.done ? muted : "font-medium"}`}>{s.label}</span>
-                  <span className={`block truncate text-xs ${s.done ? faint : s.key === "categorizar" ? "text-terracota dark:text-terracota" : faint}`}>{s.sub}</span>
+                  <span className={`block truncate text-xs ${!s.done && s.key === "categorizar" ? NEG : faint}`}>{s.sub}</span>
                 </span>
-                <span className={`shrink-0 ${faint}`}>›</span>
               </Link>
             </li>
           ))}
         </ul>
-      </section>
+      </Part>
 
-      <Section title={`${cap(monthName(month))} até hoje`}>
-        <div className="card p-5 space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            <Figure label="Entrou" cents={real.entrou} />
-            <Figure label="Casa" cents={real.casa} />
-            <Figure label="Para vocês" cents={real.voces} />
-          </div>
-          {real.semSaiu > 0 && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
-              E mais <Eur cents={real.semSaiu} /> que ainda não têm categoria.
-            </p>
-          )}
-          {duet?.configured && (
-            <Link to="/meses/joana" className="block text-sm active:opacity-60">
-              Joana: <Eur cents={duet.cents} className="font-medium" /> recebidos na Duet
-              <span className={faint}> ({duet.count} {duet.count === 1 ? "pagamento" : "pagamentos"})</span> ·{" "}
-              <Eur cents={real.entradas.find((l) => l.key === "joana")?.cents ?? 0} className="font-medium" /> já na conta
-              <span className={POS}> →</span>
-              {month < JOANA_FROM && <span className={`block text-xs ${faint}`}>A partir de novembro tudo o que recebe na Duet passa para a conta.</span>}
-            </Link>
-          )}
-          {top.length > 0 && (
-            <div>
-              <p className={`text-xs mb-1 ${faint}`}>
-                Dia a dia — o que mais pesa{avg.months.length > 0 && ` · média de ${monthsLabel(avg.months)}`}
-              </p>
-              <div className="space-y-2">
-                {top.map((c) => {
-                  const mean = avg.categorias.get(c.categoryId)?.mean ?? 0;
-                  return (
-                    <div key={c.categoryId}>
-                      <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className="min-w-0 truncate">{c.name}</span>
-                        <span className="shrink-0 tnum">
-                          <Eur cents={c.cents} />
-                          {mean > 0 && (
-                            <span className={faint}>
-                              {" · média "}
-                              <Eur cents={mean} />
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      {mean > 0 && <Bar value={c.cents} max={mean} tick={tick} level={c.cents > mean ? "warn" : "ok"} />}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          <Link to={`/meses/${month}`} className="block text-sm font-medium text-petroleo dark:text-petroleo">
-            Ver o mês em detalhe →
-          </Link>
+      <Part title={`${cap(monthName(month))} até hoje`}>
+        <div className="divide-y divide-areia/70 dark:divide-white/10">
+          <Row label="Entrou" right={<Eur cents={real.entrou} />} />
+          <Row label="Casa" right={<Eur cents={real.casa} />} />
+          <Row label="Para vocês" right={<Eur cents={real.voces} />} />
         </div>
-      </Section>
+        {real.semSaiu > 0 && (
+          <p className={`mt-2 text-sm ${AMBER}`}>
+            E mais <Eur cents={real.semSaiu} /> que ainda não têm categoria.
+          </p>
+        )}
+        {duet?.configured && (
+          <Link to="/meses/joana" className="press-row mt-3 block text-sm">
+            {cap(comArtigo("Joana"))} recebeu <Eur cents={duet.cents} className="font-medium" /> na Duet
+            <span className={faint}>
+              {" "}
+              ({duet.count} {duet.count === 1 ? "pagamento" : "pagamentos"})
+            </span>{" "}
+            e <Eur cents={joanaIn} className="font-medium" /> já estão na conta.
+            {month < JOANA_FROM && <span className={`block text-xs ${faint}`}>A partir de novembro tudo o que recebe na Duet passa para a conta.</span>}
+          </Link>
+        )}
+        {top.length > 0 && (
+          <div className="mt-4">
+            <p className="text-sm font-medium">O que mais pesa no dia a dia</p>
+            {avg.months.length > 0 && <p className={`text-xs ${faint}`}>Comparado com a média de {monthsLabel(avg.months)}.</p>}
+            <div className="mt-2 space-y-2.5">
+              {top.map((c) => {
+                const mean = avg.categorias.get(c.categoryId)?.mean ?? 0;
+                return (
+                  <div key={c.categoryId}>
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate">{c.name}</span>
+                      <span className="shrink-0 tnum">
+                        <Eur cents={c.cents} />
+                        {mean > 0 && (
+                          <span className={`ml-2 text-xs ${faint}`}>
+                            média <Eur cents={mean} />
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    {mean > 0 && (
+                      <div className="mt-1">
+                        <Meter value={c.cents} max={mean} tick={tick} level={c.cents > mean ? "warn" : "ok"} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <Link to={`/meses/${month}`} className={`press-row mt-2 flex min-h-10 items-center text-sm ${LINK}`}>
+          Ver o mês em detalhe
+        </Link>
+      </Part>
 
-      <Section title="Se o modelo já estivesse em vigor">
-        <div className="card p-5 space-y-2 text-sm">
+      <Part title="Se o modelo já estivesse em vigor">
+        <div className="space-y-2 text-sm">
           {hasMesadas ? (
             <p>
               Mesadas:{" "}
@@ -313,8 +356,8 @@ function Preparar({
           ) : (
             <p>
               Ainda não há mesadas no plano.{" "}
-              <Link to="/plano#mesadas" className="font-medium text-petroleo dark:text-petroleo">
-                Define-as no Plano →
+              <Link to="/plano#mesadas" className={LINK}>
+                Define-as no Plano
               </Link>
             </p>
           )}
@@ -332,27 +375,20 @@ function Preparar({
             </p>
           )}
         </div>
-      </Section>
+      </Part>
 
-      {lastClosed && <ClosedLink b={lastClosed} />}
+      {lastClosed && (
+        <div className={LINE}>
+          <ClosedLink b={lastClosed} />
+        </div>
+      )}
     </>
-  );
-}
-
-function Figure({ label, cents }: { label: string; cents: number }) {
-  return (
-    <div className="min-w-0">
-      <div className={`text-xs ${faint}`}>{label}</div>
-      <div className="text-lg font-display tnum truncate">
-        <Eur cents={cents} />
-      </div>
-    </div>
   );
 }
 
 // ── Controlar: the month against the limits ────────────────────────────────
 
-const LEVEL_TEXT = { ok: POS, warn: "text-amber-700 dark:text-amber-300", over: NEG } as const;
+const LEVEL_TEXT = { ok: POS, warn: AMBER, over: NEG } as const;
 const LEVEL_RANK = { over: 0, warn: 1, ok: 2 } as const;
 
 function Controlar({
@@ -377,7 +413,6 @@ function Controlar({
   const month = control.month;
   const dim = daysInMonth(month);
   const tick = control.day / dim;
-  const ensaio = month < plan.start_month;
   const mesadaOf = (id: string) => {
     const m = data.members.find((x) => x.id === id);
     return m ? mesadaFor(m, month, data.mesadaMonths) : 0;
@@ -396,68 +431,19 @@ function Controlar({
     applePay: applePayPending(data.txs, month, data.ctx.today),
     pending: bankPending(data.txs, month),
   });
-  // Uncategorized Apple Pay notes are not in Movimentos' "Por categorizar".
-  const semSaiu = semSaiuBySource(sem, data.txs);
-  const pontualDia = Math.max(0, real.dia - sem.dia);
-  const over = control.diaLeft < 0;
-  const paceOver = !over && control.day >= 7 && control.day < dim && control.diaProjected > control.diaLimit;
-  const level = over ? "over" : paceOver ? "warn" : "ok";
   const icons = new Map(data.allCategories.map((c) => [c.id, catIcon(c.name, c.icon)]));
 
   return (
     <>
-      <section className="card p-5">
-        {ensaio && (
-          <div className="mb-3 text-center">
-            <Pill tone="amber">A experimentar — o plano começa em {monthName(plan.start_month)}</Pill>
-          </div>
-        )}
-        <div className="flex flex-col items-center text-center">
-          <Ring value={control.diaSpent} max={control.diaLimit} tick={tick} level={level}>
-            <span className={`text-xs ${muted}`}>{over ? "Acima do limite" : "Podem gastar"}</span>
-            <span className={`text-4xl font-display tnum leading-tight ${LEVEL_TEXT[over ? "over" : "ok"]}`}>
-              <Eur cents={Math.abs(control.diaLeft)} />
-            </span>
-            <span className={`text-xs ${faint}`}>
-              {over ? "no dia a dia" : control.daysLeft > 1 ? `${formatEuros(control.perDay)} por dia` : "é o último dia"}
-            </span>
-          </Ring>
-          <p className={`mt-3 text-lg font-display ${LEVEL_TEXT[level]}`}>
-            {over ? "Passaram o limite do dia a dia" : paceOver ? "A gastar depressa demais" : "No bom caminho"}
-          </p>
-          {paceOver && (
-            <p className={`text-sm ${muted}`}>
-              A este ritmo o mês acaba em <Eur cents={control.diaProjected} />.
-            </p>
-          )}
-        </div>
-        <div className="mt-4 grid grid-cols-3 divide-x divide-areia/70 dark:divide-white/10 text-center">
-          <Figure label="Já gastaram" cents={control.diaSpent} />
-          <Figure label="Limite" cents={control.diaLimit} />
-          <div className="min-w-0">
-            <div className={`text-xs ${faint}`}>Faltam</div>
-            <div className="text-lg font-display tnum truncate">
-              {control.daysLeft} {control.daysLeft === 1 ? "dia" : "dias"}
-            </div>
-          </div>
-        </div>
-        {(semSaiu.banco > 0 || semSaiu.applePay > 0) && (
-          <Link
-            to={semSaiu.banco > 0 ? `/movimentos?mes=${month}&vista=categorizar` : `/movimentos?mes=${month}&vista=todos`}
-            className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-amber-500/10 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200 active:opacity-60"
-          >
-            <span className="min-w-0">
-              <Eur cents={semSaiu.banco + semSaiu.applePay} className="font-semibold" /> sem categoria ainda não contam
-            </span>
-            <span className="shrink-0 font-medium">Tratar →</span>
-          </Link>
-        )}
-        {pontualDia > 0 && (
-          <p className={`mt-2 text-center text-xs ${faint}`}>
-            Os gastos pontuais (<Eur cents={pontualDia} />) ficam fora do limite.
-          </p>
-        )}
-      </section>
+      <PodemGastar
+        control={control}
+        tick={tick}
+        dim={dim}
+        startMonth={month < plan.start_month ? plan.start_month : null}
+        // Uncategorized Apple Pay notes are not in Movimentos' "Por categorizar".
+        semSaiu={semSaiuBySource(sem, data.txs)}
+        pontual={Math.max(0, real.dia - sem.dia)}
+      />
 
       <DiaADia control={control} tick={tick} month={month} covers={plan.mesada_covers} icons={icons} />
 
@@ -475,47 +461,128 @@ function Controlar({
         total={real.entrou}
       />
 
-      <ForecastCard month={month} balanceToday={data.balanceCents} toCome={forecast.toCome} toGo={forecast.toGo} />
-
-      {control.day <= 5 && lastClosed && <ClosedLink b={lastClosed} />}
+      <div className={LINE}>
+        <ForecastCard month={month} balanceToday={data.balanceCents} toCome={forecast.toCome} toGo={forecast.toGo} />
+        {control.day <= 5 && lastClosed && <ClosedLink b={lastClosed} />}
+      </div>
     </>
   );
 }
 
-/** One category against its limit: picture, name, how much, a bar. */
-function CatTile({ c, tick, month, icon }: { c: CategoryControl; tick: number; month: string; icon: string }) {
-  const left = (c.budget ?? 0) - c.spent;
-  const edge = c.level === "over" ? "border-terracota/40 bg-terracota/5" : c.level === "warn" ? "border-amber-500/40 bg-amber-500/5" : "";
+/**
+ * What is left for the dia a dia, second to the balance: a small ring (the
+ * tick is where the month is), the amount, per day, the limit and the pace.
+ */
+function PodemGastar({
+  control,
+  tick,
+  dim,
+  startMonth,
+  semSaiu,
+  pontual,
+}: {
+  control: MonthControl;
+  tick: number;
+  dim: number;
+  /** While trying the plan out before it starts: the month it starts. */
+  startMonth: string | null;
+  semSaiu: { banco: number; applePay: number };
+  pontual: number;
+}) {
+  const month = control.month;
+  const over = control.diaLeft < 0;
+  const paceOver = !over && control.day >= 7 && control.day < dim && control.diaProjected > control.diaLimit;
+  const level = over ? "over" : paceOver ? "warn" : "ok";
+  const lastDay = control.daysLeft <= 1;
+  const unfiled = semSaiu.banco + semSaiu.applePay;
   return (
-    <Link to={`/movimentos?mes=${month}&cat=${c.categoryId}`} className={`card p-3.5 block active:opacity-60 ${edge}`}>
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 w-9 h-9 rounded-full bg-areia/60 dark:bg-white/10 flex items-center justify-center text-lg" aria-hidden>
+    <section aria-label="Dia a dia" className={`${LINE} pt-5`}>
+      <div className="flex items-center gap-4">
+        <Ring value={control.diaSpent} max={control.diaLimit} tick={tick} level={level} size={64} stroke={7} />
+        <div className="min-w-0 flex-1">
+          <p className="flex items-baseline justify-between gap-3">
+            <span className="font-medium">{over ? "Acima do limite" : "Podem gastar"}</span>
+            <Eur cents={Math.abs(control.diaLeft)} className={`shrink-0 text-2xl font-display ${over ? NEG : ""}`} />
+          </p>
+          <p className={`text-sm ${muted}`}>
+            {over
+              ? lastDay
+                ? "Passaram o limite do dia a dia, e hoje é o último dia."
+                : `Passaram o limite do dia a dia, e faltam ${control.daysLeft} dias.`
+              : lastDay
+                ? "Hoje é o último dia do mês."
+                : `${formatEuros(control.perDay)} por dia nos ${control.daysLeft} dias que faltam.`}
+          </p>
+          <p className={`text-sm ${faint}`}>
+            Já gastaram <Eur cents={control.diaSpent} /> de <Eur cents={control.diaLimit} />.
+          </p>
+        </div>
+      </div>
+      {!over && (
+        <p className={`mt-3 text-sm ${LEVEL_TEXT[level]}`}>
+          {paceOver ? (
+            <>
+              Estão a gastar depressa demais: a este ritmo o mês acaba em <Eur cents={control.diaProjected} className="font-medium" />.
+            </>
+          ) : (
+            "Estão dentro do limite do dia a dia."
+          )}
+        </p>
+      )}
+      {startMonth && <p className={`mt-1 text-sm ${AMBER}`}>Estão a experimentar: o plano só começa em {monthName(startMonth)}.</p>}
+      {unfiled > 0 && (
+        <Link
+          to={semSaiu.banco > 0 ? `/movimentos?mes=${month}&vista=categorizar` : `/movimentos?mes=${month}&vista=todos`}
+          className="press-row mt-1 flex min-h-10 items-center text-sm text-amber-800 dark:text-amber-200"
+        >
+          <span>
+            <Eur cents={unfiled} className="font-medium" /> sem categoria ainda não contam. <span className="font-semibold underline underline-offset-2">Tratar</span>
+          </span>
+        </Link>
+      )}
+      {pontual > 0 && (
+        <p className={`mt-1 text-xs ${faint}`}>
+          Os gastos pontuais (<Eur cents={pontual} />) ficam fora do limite.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** One category against its limit, as a row: name, spent of limit, a thin bar, what is left. */
+function CatRow({ c, tick, month, icon, first }: { c: CategoryControl; tick: number; month: string; icon: string; first: boolean }) {
+  const left = (c.budget ?? 0) - c.spent;
+  return (
+    <Link to={`/movimentos?mes=${month}&cat=${c.categoryId}`} className={`press-row block py-3 ${first ? "" : LINE}`}>
+      <span className="flex items-center gap-2">
+        <span className="w-6 shrink-0 text-center" aria-hidden>
           {icon}
         </span>
-        <span className="min-w-0 text-sm font-medium leading-tight line-clamp-2">{c.name}</span>
-      </div>
-      <div className="mt-2.5 flex items-baseline justify-between gap-2">
-        <span className="text-xl font-display tnum">
-          <Eur cents={c.spent} />
+        <span className="min-w-0 flex-1 truncate">{c.name}</span>
+        <span className="shrink-0 tnum">
+          <Eur cents={c.spent} className="font-medium" />
+          <span className={`text-sm ${faint}`}>
+            {" "}
+            de <Eur cents={c.budget ?? 0} />
+          </span>
         </span>
-        <span className={`text-xs tnum ${faint}`}>
-          de <Eur cents={c.budget ?? 0} />
+      </span>
+      <span className="mt-1.5 flex items-center gap-3 pl-8">
+        <span className="min-w-0 flex-1">
+          <Meter value={c.spent} max={c.budget ?? 0} tick={tick} level={c.level} />
         </span>
-      </div>
-      <div className="mt-1.5">
-        <Bar value={c.spent} max={c.budget ?? 0} tick={tick} level={c.level} />
-      </div>
-      <div className={`mt-1.5 text-xs ${c.level === "ok" ? faint : LEVEL_TEXT[c.level]}`}>
-        {left < 0 ? (
-          <>
-            <Eur cents={-left} /> a mais
-          </>
-        ) : (
-          <>
-            sobram <Eur cents={left} />
-          </>
-        )}
-      </div>
+        <span className={`shrink-0 text-xs tnum ${c.level === "ok" ? faint : LEVEL_TEXT[c.level]}`}>
+          {left < 0 ? (
+            <>
+              <Eur cents={-left} /> a mais
+            </>
+          ) : (
+            <>
+              sobram <Eur cents={left} />
+            </>
+          )}
+        </span>
+      </span>
     </Link>
   );
 }
@@ -534,6 +601,9 @@ function DiaADia({
   icons: Map<string, string>;
 }) {
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  // When the order changes (a category needs attention), each row glides to its place.
+  const list = useFlip<HTMLUListElement>();
   const cats = control.categorias.filter((c) => c.grp === "variavel" || c.grp === "atividade");
   const pct = (c: CategoryControl) => c.spent / (c.budget || 1);
   const limited = cats.filter((c) => (c.budget ?? 0) > 0).sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || pct(b) - pct(a));
@@ -541,59 +611,73 @@ function DiaADia({
   const freeTotal = free.reduce((a, c) => a + c.spent, 0);
   const trouble = limited.filter((c) => c.level !== "ok").length;
   // Those needing attention always show; the rest up to six.
-  const FIRST = Math.max(6, trouble + (trouble % 2));
-  const [all, setAll] = useState(false);
-  const shown = all ? limited : limited.slice(0, FIRST);
+  const FIRST = Math.max(6, trouble);
   if (limited.length === 0 && free.length === 0) return null;
   return (
-    <Section
+    <Part
       title="Onde está a ir"
       right={
         trouble > 0 ? (
-          <span className={`text-xs ${NEG}`}>
-            {trouble} a precisar de atenção
-          </span>
+          <span className={`text-sm ${NEG}`}>{trouble} a precisar de atenção</span>
         ) : (
-          <span className={`text-xs ${POS}`}>tudo dentro dos limites</span>
+          <span className={`text-sm ${POS}`}>Tudo dentro dos limites</span>
         )
       }
     >
-      <div className="grid grid-cols-2 gap-3">
-        {shown.map((c) => (
-          <CatTile key={c.categoryId} c={c} tick={tick} month={month} icon={icons.get(c.categoryId) ?? "•"} />
+      <ul ref={list}>
+        {limited.map((c, i) => (
+          <li key={c.categoryId} data-flip={c.categoryId}>
+            {i < FIRST ? (
+              <CatRow c={c} tick={tick} month={month} icon={icons.get(c.categoryId) ?? ""} first={i === 0} />
+            ) : (
+              <Expand open={all}>
+                <CatRow c={c} tick={tick} month={month} icon={icons.get(c.categoryId) ?? ""} first={false} />
+              </Expand>
+            )}
+          </li>
         ))}
-      </div>
+      </ul>
       {limited.length > FIRST && (
-        <button onClick={() => setAll((a) => !a)} aria-expanded={all} className="mt-3 w-full card px-4 py-3 text-sm font-medium text-petroleo dark:text-petroleo active:opacity-60">
+        <button
+          type="button"
+          onClick={() => setAll((a) => !a)}
+          aria-expanded={all}
+          className={`press-row flex min-h-10 items-center gap-1.5 text-sm ${LINK}`}
+        >
           {all ? "Mostrar menos" : `Ver as outras ${limited.length - FIRST} categorias`}
+          <Chevron open={all} />
         </button>
       )}
       {free.length > 0 && (
-        <div className="mt-3 card px-4 py-3">
-          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center justify-between gap-3 text-sm active:opacity-60">
-            <span className={muted}>
-              +{free.length} sem limite {open ? "▾" : "▸"}
+        <div className={`mt-1 ${LINE}`}>
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press-row w-full flex items-center gap-3 py-3 text-left">
+            <span className={`min-w-0 flex-1 ${muted}`}>
+              {free.length} {free.length === 1 ? "categoria" : "categorias"} sem limite
             </span>
-            <Eur cents={freeTotal} className="font-medium" />
+            <Eur cents={freeTotal} className="shrink-0 font-medium" />
+            <Chevron open={open} className="w-4 h-4 text-tinta/40 dark:text-creme/40" />
           </button>
-          {open && (
-            <ul className="mt-2 space-y-1 text-sm">
+          <Expand open={open}>
+            <ul className="pb-2 text-sm">
               {free.map((c) => (
                 <li key={c.categoryId}>
-                  <Link to={`/movimentos?mes=${month}&cat=${c.categoryId}`} className="flex justify-between gap-3 py-0.5 active:opacity-60">
-                    <span className={`min-w-0 truncate ${muted}`}>
-                      {icons.get(c.categoryId)} {c.name}
-                      {covers.includes(c.categoryId) && " · paga a mesada"}
+                  <Link to={`/movimentos?mes=${month}&cat=${c.categoryId}`} className="press-row flex items-center gap-2 py-1.5">
+                    <span className="w-6 shrink-0 text-center" aria-hidden>
+                      {icons.get(c.categoryId)}
+                    </span>
+                    <span className={`min-w-0 flex-1 truncate ${muted}`}>
+                      {c.name}
+                      {covers.includes(c.categoryId) && <span className={`ml-2 text-xs ${faint}`}>paga a mesada</span>}
                     </span>
                     <Eur cents={c.spent} className="shrink-0" />
                   </Link>
                 </li>
               ))}
             </ul>
-          )}
+          </Expand>
         </div>
       )}
-    </Section>
+    </Part>
   );
 }
 
@@ -603,119 +687,105 @@ function Fixas({ control }: { control: MonthControl }) {
   const budget = fixas.reduce((a, c) => a + (c.budget ?? 0), 0);
   const pending = control.fixasPendentes;
   return (
-    <Section title="Contas fixas">
-      <div className="card p-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-2xl font-display tnum">
-            <Eur cents={spent} />
-          </span>
+    <Part
+      title="Contas fixas"
+      right={
+        <span className="shrink-0 tnum">
+          <Eur cents={spent} className="font-medium" />
           {budget > 0 && (
-            <span className={`text-sm tnum ${faint}`}>
+            <span className={`text-sm ${faint}`}>
+              {" "}
               de <Eur cents={budget} />
             </span>
           )}
-        </div>
-        {budget > 0 ? (
-          <>
-            <div className="mt-2">
-              <Bar value={spent} max={budget} level={spent > budget * 1.05 ? "warn" : "ok"} />
-            </div>
-            {pending.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <span className={`text-xs py-1 ${faint}`}>Por pagar:</span>
+        </span>
+      }
+    >
+      {budget > 0 ? (
+        <>
+          <Meter value={spent} max={budget} level={spent > budget * 1.05 ? "warn" : "ok"} />
+          {pending.length > 0 ? (
+            <div className="mt-3 text-sm">
+              <p className={muted}>Por pagar</p>
+              <ul className="divide-y divide-areia/70 dark:divide-white/10">
                 {pending.map((f) => (
-                  <span key={f.name} className="rounded-full bg-tinta/5 dark:bg-white/10 px-2.5 py-1 text-xs">
-                    {f.name} <Eur cents={f.cents} className="font-medium" />
-                  </span>
+                  <li key={f.name} className="flex items-baseline justify-between gap-3 py-1.5">
+                    <span className="min-w-0 truncate">{f.name}</span>
+                    <Eur cents={f.cents} className="shrink-0" />
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <p className={`mt-2 text-sm ${POS}`}>✓ Todas pagas</p>
-            )}
-          </>
-        ) : (
-          <p className={`mt-1 text-sm ${faint}`}>
-            Sem valores previstos.{" "}
-            <Link to="/plano#fixas" className="text-petroleo dark:text-petroleo font-medium">
-              Definir no Plano →
-            </Link>
-          </p>
-        )}
-      </div>
-    </Section>
+              </ul>
+            </div>
+          ) : (
+            <p className={`mt-2 text-sm ${POS}`}>Todas as contas fixas deste mês estão pagas.</p>
+          )}
+        </>
+      ) : (
+        <p className={`text-sm ${faint}`}>
+          Ainda não há valores previstos.{" "}
+          <Link to="/plano#fixas" className={LINK}>
+            Definir no Plano
+          </Link>
+        </p>
+      )}
+    </Part>
   );
 }
 
 function Mesadas({ rows }: { rows: MesadaRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <Section title="Mesadas">
-      <div className="grid grid-cols-2 gap-3">
+    <Part title="Mesadas">
+      <div className="divide-y divide-areia/70 dark:divide-white/10">
         {rows.map((r) => {
-          const done = r.mesada > 0 && r.alem === 0 && r.levou >= r.mesada;
+          const pontual =
+            r.pontual > 0 ? (
+              <>
+                , mais <Eur cents={r.pontual} /> pontual
+              </>
+            ) : null;
           return (
-            <div key={r.memberId} className={`card p-3.5 ${r.alem > 0 ? "border-terracota/40 bg-terracota/5" : ""}`}>
-              <div className="flex items-center gap-2">
-                <span className="shrink-0 w-9 h-9 rounded-full bg-petroleo/15 text-petroleo dark:bg-petroleo/15 dark:text-petroleo flex items-center justify-center font-display text-lg" aria-hidden>
-                  {r.name.charAt(0)}
+            <div key={r.memberId} className="py-2.5 first:pt-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate">{r.name}</span>
+                <span className="shrink-0 tnum">
+                  <Eur cents={r.levou} className={`font-medium ${r.alem > 0 ? NEG : ""}`} />
+                  {r.mesada > 0 && (
+                    <span className={`text-sm ${faint}`}>
+                      {" "}
+                      de <Eur cents={r.mesada} />
+                    </span>
+                  )}
                 </span>
-                <span className="min-w-0 truncate text-sm font-medium">{r.name}</span>
-                {done && <span className={`ml-auto ${POS}`}>✓</span>}
               </div>
-              <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                <span className="text-xl font-display tnum">
-                  <Eur cents={r.levou} />
-                </span>
-                {r.mesada > 0 && (
-                  <span className={`text-xs tnum ${faint}`}>
-                    de <Eur cents={r.mesada} />
+              {r.mesada > 0 ? (
+                <div className="mt-1.5 flex items-center gap-3">
+                  <span className="min-w-0 flex-1">
+                    <Meter value={r.levou} max={r.mesada} level={r.alem > 0 ? "over" : "ok"} />
                   </span>
-                )}
-              </div>
-              {r.mesada > 0 && (
-                <div className="mt-1.5">
-                  <Bar value={r.levou} max={r.mesada} level={r.alem > 0 ? "over" : "ok"} />
+                  <span className={`shrink-0 text-xs ${r.alem > 0 ? NEG : r.porSair > 0 ? faint : POS}`}>
+                    {r.alem > 0 ? (
+                      <>
+                        <Eur cents={r.alem} /> além da mesada
+                      </>
+                    ) : r.porSair > 0 ? (
+                      <>
+                        faltam <Eur cents={r.porSair} />
+                      </>
+                    ) : (
+                      "recebida"
+                    )}
+                    {pontual}
+                  </span>
                 </div>
+              ) : (
+                <p className={`mt-0.5 text-xs ${faint}`}>Sem mesada este mês{pontual}.</p>
               )}
-              <div className={`mt-1.5 text-xs ${r.alem > 0 ? NEG : faint}`}>
-                {r.mesada === 0 ? (
-                  "sem mesada este mês"
-                ) : r.alem > 0 ? (
-                  <>
-                    <Eur cents={r.alem} /> além da mesada
-                  </>
-                ) : r.porSair > 0 ? (
-                  <>
-                    faltam <Eur cents={r.porSair} />
-                  </>
-                ) : (
-                  "recebida"
-                )}
-                {r.pontual > 0 && (
-                  <>
-                    {" · +"}
-                    <Eur cents={r.pontual} /> pontual
-                  </>
-                )}
-              </div>
             </div>
           );
         })}
       </div>
-    </Section>
-  );
-}
-
-function Check({ done }: { done: boolean }) {
-  return (
-    <span
-      aria-label={done ? "já entrou" : "por entrar"}
-      className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs ${
-        done ? "bg-petroleo text-creme dark:text-tinta" : "border-2 border-tinta/20 dark:border-creme/25"
-      }`}
-    >
-      {done ? "✓" : ""}
-    </span>
+    </Part>
   );
 }
 
@@ -738,25 +808,25 @@ function Entradas({
 }) {
   const showJoana = month >= JOANA_FROM;
   return (
-    <Section
+    <Part
       title="Entradas"
       right={
-        <Link to={`/movimentos?mes=${month}&vista=entradas`} className="text-xs font-medium text-petroleo dark:text-petroleo">
-          Ver todas →
+        <Link to={`/movimentos?mes=${month}&vista=entradas`} className={`press-row -my-2 inline-block py-2 text-sm ${LINK}`}>
+          Ver todas
         </Link>
       }
     >
-      <div className="card px-5 py-2 divide-y divide-areia/60 dark:divide-white/10">
+      <div className="divide-y divide-areia/70 dark:divide-white/10">
         {incomes.groups.map((g) => (
           <div key={g.kind} className="flex items-center gap-3 py-2.5">
-            <Check done={g.pending === 0} />
+            <Check done={g.pending === 0} on="já entrou" off="por entrar" />
             <span className="min-w-0 flex-1">
               <span className={`block truncate ${g.pending === 0 ? "" : "font-medium"}`}>{g.label}</span>
               {g.pending > 0 && (
                 <span className={`block text-xs ${faint}`}>
                   {g.arrived > 0 ? (
                     <>
-                      faltam <Eur cents={g.pending} /> · dia {g.day}
+                      faltam <Eur cents={g.pending} /> (dia {g.day})
                     </>
                   ) : (
                     `esperado no dia ${g.day}`
@@ -768,15 +838,15 @@ function Entradas({
           </div>
         ))}
         {showJoana && (
-          <Link to="/meses/joana" className="flex items-center gap-3 py-2.5 active:opacity-60">
-            <Check done={joana != null && joana.missing === 0 && (joanaDuet ?? 0) > 0} />
+          <Link to="/meses/joana" className="press-row flex items-center gap-3 py-2.5">
+            <Check done={joana != null && joana.missing === 0 && (joanaDuet ?? 0) > 0} on="já entrou" off="por entrar" />
             <span className="min-w-0 flex-1">
               <span className="block truncate">Joana</span>
               <span className={`block text-xs ${faint}`}>
                 {joanaDuet != null && joana ? (
                   joana.missing > 0 ? (
                     <>
-                      recebeu <Eur cents={joanaDuet} /> na Duet · faltam <Eur cents={joana.missing} />
+                      recebeu <Eur cents={joanaDuet} /> na Duet, faltam <Eur cents={joana.missing} />
                     </>
                   ) : joana.waived > 0 ? (
                     "o resto não é dívida"
@@ -798,8 +868,8 @@ function Entradas({
         {incomes.groups.length === 0 && !showJoana && (
           <p className="py-3 text-sm">
             Ainda não há entradas previstas.{" "}
-            <Link to="/plano#entradas" className="font-medium text-petroleo dark:text-petroleo">
-              Adicionar no Plano →
+            <Link to="/plano#entradas" className={LINK}>
+              Adicionar no Plano
             </Link>
           </p>
         )}
@@ -808,6 +878,6 @@ function Entradas({
           <Eur cents={total} />
         </div>
       </div>
-    </Section>
+    </Part>
   );
 }
