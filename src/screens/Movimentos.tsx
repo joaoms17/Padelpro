@@ -93,25 +93,14 @@ function Tag({ tone = "grey", children }: { tone?: "grey" | "amber"; children: s
 
 /**
  * A list whose rows glide to their new place when the order changes (a group
- * that lost a movement moves down). A row that opens, closes or leaves in
- * place moves the others by itself; once that is over the places are read
- * again, so the move is never played a second time.
+ * that lost a movement moves down). useFlip reads the places again after a row
+ * opens, closes or leaves in place, so that move is never played twice.
  */
 function FlipList({ children }: { children: (flip: (key: string) => string) => ReactNode }) {
   const ref = useFlip<HTMLDivElement>();
-  const [epoch, setEpoch] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const onEnd = (e: TransitionEvent) => {
-      if (e.propertyName === "grid-template-rows") setEpoch((n) => n + 1);
-    };
-    el.addEventListener("transitionend", onEnd);
-    return () => el.removeEventListener("transitionend", onEnd);
-  }, [ref]);
   return (
     <div ref={ref} className="border-t border-areia/70 dark:border-white/10">
-      {children((k) => `${epoch}:${k}`)}
+      {children((k) => k)}
     </div>
   );
 }

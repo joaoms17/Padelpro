@@ -286,7 +286,7 @@ export function Definicoes() {
         </div>
       </Fold>
 
-      <ImportStatement open={importing} onClose={() => setImporting(false)} onDone={() => setImporting(false)} />
+      <ImportStatement open={importing} onClose={() => setImporting(false)} onDone={() => {}} />
 
       <div className="space-y-4 pt-2">
         <button className="btn-ghost w-full min-h-12" onClick={() => signOut()}>

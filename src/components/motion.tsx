@@ -171,6 +171,28 @@ export function CloseIcon({ className = "w-5 h-5" }: { className?: string }) {
 export function useFlip<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null);
   const places = useRef(new Map<string, { x: number; y: number }>());
+  const watched = useRef<HTMLElement | null>(null);
+  // A row that opens, closes or leaves in place (Expand) moves the others by
+  // itself, without a render. When that is over, read the places again so the
+  // next reorder starts from where the rows really are.
+  useEffect(() => {
+    const list = ref.current;
+    if (!list || watched.current === list) return;
+    watched.current = list;
+    const reread = (e: Event) => {
+      if (e.target === list || (e.target as HTMLElement).dataset?.flip != null) return;
+      const next = new Map<string, { x: number; y: number }>();
+      for (const el of Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-flip]"))) {
+        next.set(el.dataset.flip!, { x: el.offsetLeft, y: el.offsetTop });
+      }
+      places.current = next;
+    };
+    list.addEventListener("transitionend", reread);
+    return () => {
+      list.removeEventListener("transitionend", reread);
+      watched.current = null;
+    };
+  });
   useLayoutEffect(() => {
     const list = ref.current;
     if (!list) return;

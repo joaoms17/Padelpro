@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 export interface ToastInput {
   message: string;
   action?: { label: string; onClick: () => void };
-  /** How long it stays, in ms (default 5 s, 6 s with an action). */
+  /** How long it stays, in ms (default 4 s, 6 s with an action). */
   ms?: number;
 }
 
@@ -34,7 +34,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     if (!toast || toast.leaving) return;
-    const t = setTimeout(() => close(toast.n), toast.ms ?? (toast.action ? 6000 : 5000));
+    const t = setTimeout(() => close(toast.n), toast.ms ?? (toast.action ? 6000 : 4000));
     return () => clearTimeout(t);
   }, [toast, close]);
 
@@ -49,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast && (
           <div
             key={toast.n}
-            className={`pointer-events-auto flex max-w-md w-full items-center gap-3 rounded-2xl bg-tinta text-creme dark:bg-creme dark:text-tinta pl-4 pr-1.5 py-1.5 shadow-card ${
+            className={`${toast.action ? "pointer-events-auto" : ""} flex max-w-md w-full items-center gap-3 rounded-2xl bg-tinta text-creme dark:bg-creme dark:text-tinta pl-4 pr-1.5 py-1.5 shadow-card ${
               toast.leaving ? "toast-out" : "toast-in"
             }`}
             role="status"
